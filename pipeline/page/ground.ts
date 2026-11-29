@@ -5,16 +5,18 @@
  * step turns them into textured art.
  */
 
+import { sitePlan, sunk } from "./sites.ts";
+
 type P2 = [number, number];
 /** b: a bridge with its own deck (bridges.ts): drawn on the deck canvas, not the ground */
 /** p, u: pavement sides and surface (src/ground.ts, preset streetDetail); s: a track line's surface kind; ref: a
  *  runway's designators; sh: a sheltered platform */
-export interface Feature { k: string; r?: P2[][]; l?: P2[]; w?: number; o?: 1; n?: number; y?: number; j?: number[][]; v?: number; b?: 1; e?: number[]; s?: string; p?: number; u?: string; ref?: string; sh?: 1 }
-interface Objects { b: Array<[P2[], number, number, number | null]>; t: Array<[number, number, number, number, number?]> }
+export interface Feature { k: string; r?: P2[][]; l?: P2[]; w?: number; o?: 1; n?: number; y?: number; j?: number[][]; v?: number; b?: 1; e?: number[]; s?: string; p?: number; u?: string; ref?: string; sh?: 1; g?: number[] }
+interface Objects { b: Array<[P2[], number, number, number | null]>; t: Array<[number, number, number, number, number?]>; s?: Array<[number, number, number, number, number?]> }
 
 const FILL: Record<string, string> = {
   residential: "#dcd5c6", commercial: "#dfdbd2", industrial: "#cfcbc2", railyard: "#cfcbc2", campus: "#e1dacb",
-  farm: "#c9cd8c", dirt: "#d2b98f", cemetery: "#b2c798",
+  farm: "#c9cd8c", dirt: "#d2b98f", construction: "#cdb894", cemetery: "#b2c798",
   park: "#9dcb6c", wood: "#73a851", scrub: "#adbb7b", sand: "#eedbab", pitch: "#6db35a", track: "#c97a5c",
   playground: "#dccba1", parking: "#bebcb7", paving: "#e6e0d4", water: "#3f95c2", pool: "#5ccbe6",
   vineyard: "#bfc27a", allotments: "#a9c676", orchard: "#b4cc7e", meadow: "#b6cf7e",
@@ -30,7 +32,7 @@ const NESTED = new Set(["park", "flowerbed", "paving", "gravel"]);
 const BLOOM = ["#e0525e", "#f2c94c", "#f4f1ea", "#c86bb0"];
 /** paint order of area kinds: broad landuse first, details on top */
 const AREA_ORDER = ["residential", "commercial", "industrial", "railyard", "campus", "lawn", "farm", "meadow", "orchard", "vineyard", "allotments",
-  "dirt", "cemetery", "scrub", "wood", "park", "flowerbed", "fairway", "green", "bunker", "airgrass", "tarmac", "sand", "parking", "paving", "gravel", "pitch", "track", "playground", "sandpit", "playpad", "drybasin", "water", "wastewater", "pool"];
+  "dirt", "construction", "cemetery", "scrub", "wood", "park", "flowerbed", "fairway", "green", "bunker", "airgrass", "tarmac", "sand", "parking", "paving", "gravel", "pitch", "track", "playground", "sandpit", "playpad", "drybasin", "water", "wastewater", "pool"];
 /** rubber safety surface under playground equipment: red-brown, green, blue (v) */
 const PADS = ["#b8604c", "#5f9c4c", "#557fb5"];
 const BASE = "#d9d3c4";
@@ -128,12 +130,18 @@ function grassTexture(): HTMLCanvasElement {
   return (grassTile = c);
 }
 
+/** construction sites (preset constructionSites): the pads, pits and haul roads of each site's plan (page/sites.ts) */
+let sites = false, siteSand: CanvasPattern | undefined;
+export function enableSites() { sites = true; }
+
 export function drawGround(
   ctx: CanvasRenderingContext2D, features: Feature[], [x0, y0, x1, y1]: number[], mpt: number,
   objects: Objects, ground: (x: number, y: number) => number, shadowDir: P2 = SHADOW_DIR, grass = false,
   detailBridges = false, // preset bridgeDetail: on the deck canvas, a concrete cornice band instead of painted parapets
   water = false, // preset waterDetail: depth, banks, ripples; watercourses
   styled = false, // preset repaintGround: the ground as the AI repaints draw it (greens, ink kerbs, runways, gravel beds…)
+  pathInk = false, // preset pathInk: paths outlined in ink with an inner shadow, like the kerbs
+  treeShadow: { alpha: number; blur: number } | null = null, // preset treeShadow: strong tree shadows over paths and streets
 ) {
   const CORNICE = "#cbc6bd";
   const SHADOW_DIR = shadowDir;
@@ -182,6 +190,19 @@ export function drawGround(
     ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(s, 0, 0); ctx.restore();
   };
   const of = (k: string) => features.filter((f) => f.k === k);
+  /** preset pathInk on an area (parking lots): an inner shadow along the sun-facing edge and an ink line, as the paths get */
+  const inkedEdge = (rings: P2[][]) => {
+    const ring = (dx: number, dy: number) => { for (const q of rings) q.forEach(([x, y], i) => (i ? ctx.lineTo(x + dx, y + dy) : ctx.moveTo(x + dx, y + dy))); };
+    ctx.save();
+    ctx.beginPath(); ring(0, 0); ctx.clip("evenodd");
+    // what lies outside, shifted down-sun and blurred, kept inside
+    ctx.beginPath(); ctx.rect(x0 - 100, y0 - 100, x1 - x0 + 200, y1 - y0 + 200); ring(SHADOW_DIR[0] * 0.7, SHADOW_DIR[1] * 0.7);
+    ctx.filter = `blur(${0.25 / mpt}px)`; ctx.fillStyle = "rgba(20,22,30,0.45)"; ctx.fill("evenodd"); ctx.filter = "none";
+    ctx.restore();
+    ctx.save(); ctx.beginPath(); ring(0, 0); ctx.closePath();
+    ctx.globalAlpha = 0.6; ctx.lineWidth = 0.3; ctx.lineJoin = "round"; ctx.strokeStyle = INK; ctx.setLineDash([]); ctx.stroke();
+    ctx.restore();
+  };
   const inView = (p: number[]) => p[0] > x0 - 50 && p[0] < x1 + 50 && p[1] > y0 - 50 && p[1] < y1 + 50;
   const junctions = (of("junctions")[0]?.j ?? []).filter(inView);
   const zebras = (of("zebras")[0]?.j ?? []).filter(inView);
@@ -191,7 +212,10 @@ export function drawGround(
   const ringArea = (r: P2[]) => Math.abs(r.reduce((a, [x, y], i) => { const [u, v] = r[(i + 1) % r.length]; return a + x * v - u * y; }, 0)) / 2;
   const areas: Feature[] = [];
   for (const k of AREA_ORDER) {
-    if (!NESTED.has(k)) areas.push(...of(k));
+    // pitches: plain ones (a stadium's whole grounds, other sports) under the marked ones (preset pitchMarkings: v),
+    // so a stadium outline doesn't cover its pitch (stable sort: no change without the preset)
+    if (k === "pitch") areas.push(...of(k).sort((a, b) => (a.v ? 1 : 0) - (b.v ? 1 : 0)));
+    else if (!NESTED.has(k)) areas.push(...of(k));
     else if (k === "park") areas.push(...features.filter((f) => NESTED.has(f.k)).sort((a, b) => ringArea(b.r![0]) - ringArea(a.r![0])));
   }
   // watercourses (preset waterDetail): a muddy bank, then the water; drawn just before the lakes and ponds, so a
@@ -205,9 +229,50 @@ export function drawGround(
   for (const f of areas) {
     const k = f.k;
     if (!streams && (k === "water" || k === "wastewater" || k === "pool")) drawStreams();
-    path(f.r!); ctx.fillStyle = k === "playpad" ? PADS[f.v ?? 0] : water && k === "water" ? "#3786b5" : (k === "farm" || k === "meadow") && f.v !== undefined ? FIELD[f.v] ?? FILL_[k] : FILL_[k];
+    path(f.r!); ctx.fillStyle = k === "playpad" ? PADS[f.v ?? 0] : water && k === "water" ? "#3786b5" : (k === "farm" || k === "meadow") && f.v !== undefined ? FIELD[f.v] ?? FILL_[k] : k === "cemetery" && f.g ? GRAVE_LAWN : k === "parking" && styled && pathInk ? "#a3a29f" : FILL_[k]; // pathInk: lots as mid-grey asphalt, so the stall lines read
     if (k === "railyard" && styled) ctx.fillStyle = yardGravel ??= gravelPattern(mpt, "#c2bcb0", "#aaa499", "#d4cfc4"); // lighter than the beds
     ctx.fill("evenodd");
+    if (k === "construction" && sites) { // the site's plan (sites.ts): earth patches, pads, pits, haul roads; a fence round it
+      const plan = sitePlan(f);
+      ctx.save(); ctx.clip("evenodd");
+      // crisp sand, as AI repaints draw a site: warm tan, fine dark and light grains
+      ctx.fillStyle = siteSand ??= gravelPattern(mpt, "#d5bc95", "#b99c76", "#e7d6b7"); ctx.fill("evenodd");
+      for (const p of plan.pads) {
+        path([p.pts]); ctx.fillStyle = p.c; ctx.fill();
+      }
+      for (const l of plan.roads) {
+        stroke(l, 7, "rgba(178,158,122,0.55)");
+        for (const o of [-1.4, 1.4]) stroke(offset(l, o), 0.45, "rgba(120,100,72,0.30)"); // ruts
+      }
+      // excavations: what the camera sees of a pit `depth` deep is its far walls (sheet piles) and its floor, drawn
+      // where they show on the ground (sites.ts sunk); struts and walers at 40% depth, a red and white rail round it
+      for (const p of plan.pits) {
+        const D = p.depth, at = (q: P2[], d: number) => q.map((v) => sunk(v, d));
+        ctx.save(); path([p.rim]); ctx.clip();
+        path([p.rim]); ctx.fillStyle = "#6e4e36"; ctx.fill();
+        ctx.beginPath(); // the piles' folds, straight down the walls
+        for (let i = 0; i < 4; i++) {
+          const [ax, ay] = p.rim[i], [bx, by] = p.rim[(i + 1) % 4], L = Math.hypot(bx - ax, by - ay);
+          for (let t = 0; t < L; t += 0.7) { const q: P2 = [ax + ((bx - ax) * t) / L, ay + ((by - ay) * t) / L], e = sunk(q, D); ctx.moveTo(q[0], q[1]); ctx.lineTo(e[0], e[1]); }
+        }
+        ctx.lineWidth = 0.22; ctx.strokeStyle = "rgba(35,22,14,0.45)"; ctx.setLineDash([]); ctx.stroke();
+        path([at(p.rim, D)]); ctx.fillStyle = "#a98a66"; ctx.fill();                       // the floor: damp earth
+        path([at(p.slab, D)]); ctx.fillStyle = "#c9c6bf"; ctx.fill();                      // the base slab
+        ctx.lineWidth = 0.18; ctx.strokeStyle = "rgba(90,85,80,0.6)"; ctx.stroke();
+        path([at(p.rim, D * 0.4)]); ctx.lineWidth = 0.9; ctx.strokeStyle = "#3a2c1c"; ctx.stroke(); // walers
+        ctx.lineWidth = 0.55; ctx.strokeStyle = "#e3ad1c"; ctx.stroke();
+        for (const [a, b] of p.struts) {
+          const l = [sunk(a, D * 0.4), sunk(b, D * 0.4)];
+          stroke(l, 0.9, "#3a2c1c"); stroke(l, 0.55, "#e3ad1c");
+        }
+        ctx.restore();
+        line([...p.rim, p.rim[0]]); ctx.lineWidth = 0.35; ctx.strokeStyle = "#3a2c1c"; ctx.stroke();  // the rim
+        const rail = offset([...p.rim, p.rim[0]], -0.9); // the rim runs anticlockwise: outside is right
+        stroke(rail, 0.35, "#f4f1ea"); stroke(rail, 0.35, "#d6382c", [1, 1]);
+      }
+      ctx.restore();
+      for (const r of f.r!) { line([...r, r[0]]); ctx.lineWidth = 0.7; ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.stroke(); ctx.lineWidth = 0.25; ctx.strokeStyle = "rgba(55,55,50,0.85)"; ctx.stroke(); }
+    }
     if (k === "farm" && f.v !== undefined) { // tramlines / furrows: faint parallel lines, own angle per field
       ctx.save(); ctx.clip("evenodd");
       const [bx0, by0, bx1, by1] = bounds(f.r!), cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2, R = Math.hypot(bx1 - bx0, by1 - by0) / 2;
@@ -234,6 +299,7 @@ export function drawGround(
       ctx.fillRect(ax, ay, Math.min(bx1, x1) - ax, Math.min(by1, y1) - ay);
       ctx.restore();
     }
+    if (k === "cemetery" && f.g) { ctx.save(); ctx.clip("evenodd"); graves(ctx, f.g, [x0, y0, x1, y1], shadowDir); ctx.restore(); }
     if (k === "flowerbed") { // blossoms: a deterministic speckle every ~1 m
       ctx.save(); ctx.clip("evenodd");
       const [bx0, by0, bx1, by1] = bounds(f.r!);
@@ -245,7 +311,11 @@ export function drawGround(
       }
       ctx.restore();
     }
-    if (k === "pitch") { ctx.lineWidth = 0.25; ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.stroke(); }
+    if (k === "pitch" && f.v === 1) { ctx.save(); ctx.clip("evenodd"); pitchMarks(ctx, f.r![0]); ctx.restore(); }
+    else if (k === "track" && f.v === 1) { ctx.save(); ctx.clip("evenodd"); trackLanes(ctx, f.r!); ctx.restore(); }
+    else if (k === "pitch" && f.v === 2) { ctx.save(); ctx.clip("evenodd"); tennisMarks(ctx, f.r!, f.s, f.g ?? courtLayout(f.r!), SHADOW_DIR); ctx.restore(); }
+    else if (k === "pitch") { ctx.lineWidth = 0.25; ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.stroke(); }
+    if ((k === "parking" || k === "pitch") && styled && pathInk) inkedEdge(f.r!); // lots, pitches and courts: ink and inner shadow
     if (k === "vineyard") {   // vine rows ~2 m apart, up and down the slope (drawn north-south: most Stuttgart slopes face south)
       ctx.save(); ctx.clip("evenodd");
       const [bx0, by0, bx1, by1] = bounds(f.r!);
@@ -254,7 +324,7 @@ export function drawGround(
       for (let x = Math.floor(bx0 / 2) * 2; x < bx1; x += 2) { ctx.moveTo(x, by0); ctx.lineTo(x, by1); }
       ctx.stroke(); ctx.restore();
     }
-    if (k === "allotments") { // garden plots: a loose grid of hedges
+    if (k === "allotments" && f.v !== 1) { // garden plots: a loose grid of hedges (laid out plot by plot: allotments.ts)
       ctx.save(); ctx.clip("evenodd");
       const [bx0, by0, bx1, by1] = bounds(f.r!);
       ctx.lineWidth = 0.5; ctx.strokeStyle = "#7f9e52"; ctx.setLineDash([]);
@@ -402,7 +472,7 @@ export function drawGround(
     ctx.closePath();
     ctx.fill("nonzero");
   }
-  for (const [x, y, r, ch] of objects.t) {
+  if (!treeShadow) for (const [x, y, r, ch] of objects.t) {
     const L = Math.min(6, ch * 0.3);
     ctx.beginPath(); ctx.arc(x + SHADOW_DIR[0] * L, y + SHADOW_DIR[1] * L, r * 0.95, 0, Math.PI * 2); ctx.fill();
   }
@@ -411,13 +481,30 @@ export function drawGround(
 
   if (!streams) drawStreams(); // no lake in this tile
   // parking stall lines (preset parkedCars)
-  for (const f of of("stalls")) { path(f.r!); ctx.lineWidth = 0.12; ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.setLineDash([]); ctx.stroke(); }
+  for (const f of of("stalls")) { // preset pathInk: crisp (0.12 m lines vanish at the render's scale)
+    path(f.r!); ctx.lineWidth = styled && pathInk ? 0.22 : 0.12; ctx.strokeStyle = styled && pathInk ? "rgba(255,255,255,0.95)" : "rgba(255,255,255,0.75)"; ctx.setLineDash([]); ctx.stroke();
+  }
   // 4. paths and plazas, then pavements under streets
   if (detailBridges) for (const f of [...of("path"), ...of("cycle"), ...of("sidewalk")]) stroke(f.l!, f.w! + 2.2, CORNICE);
   // styled (preset repaintGround): inside corners where paths meet rounded
-  for (const k of ["path", "plaza", "cycle"]) fillet(FILLET.path, (g) => {
-    for (const f of of(k)) stroke(f.l!, f.w! + 2 * g, (f.u && PATH_SURFACE[f.u]) || (detailBridges && f.k !== "plaza" ? "#b8b7b3" : PATHS[f.k]));
-  });
+  for (const k of ["path", "plaza", "cycle"]) {
+    const draw = (g: number) => { for (const f of of(k)) stroke(f.l!, f.w! + 2 * g, (f.u && PATH_SURFACE[f.u]) || (detailBridges && f.k !== "plaza" ? "#b8b7b3" : PATHS[f.k])); };
+    if (!(styled && pathInk) || !of(k).length) { fillet(FILLET.path, draw); continue; }
+    // preset pathInk: an ink line round the path (its shape grown by 1 px), then the path, then a shadow along the
+    // edge facing the sun (what lies outside, shifted down-sun and blurred, kept on the path), as on the streets
+    const ink = scratch("pathInk"); ink.drawImage(shapeOf(FILLET.path, (g) => draw(g + 0.25)), 0, 0); // 0.25 m, softened ink: a light line, not a kerb
+    ink.globalCompositeOperation = "source-in"; ink.fillStyle = INK; ink.fillRect(0, 0, W, H);
+    ctx.save(); ctx.globalAlpha = 0.6; ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(canvases.pathInk, 0, 0); ctx.restore();
+    const shape = scratch("pathShape"); shape.drawImage(shapeOf(FILLET.path, draw), 0, 0);
+    const sh = scratch("pathShadow");
+    sh.fillStyle = "rgba(20,22,30,0.45)"; sh.fillRect(0, 0, W, H);
+    sh.globalCompositeOperation = "destination-out"; sh.filter = `blur(${0.25 / mpt}px)`;
+    sh.drawImage(canvases.pathShape, (SHADOW_DIR[0] * 0.7) / mpt, (-SHADOW_DIR[1] * 0.7) / mpt);
+    sh.filter = "none"; sh.globalCompositeOperation = "destination-in"; sh.drawImage(canvases.pathShape, 0, 0);
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(canvases.pathShape, 0, 0); ctx.drawImage(canvases.pathShadow, 0, 0);
+    ctx.restore();
+  }
   // pavements OSM maps as their own ways: a kerbed strip
   for (const f of of("sidewalk")) stroke(f.l!, f.w! + 0.3, KERB);
   for (const f of of("sidewalk")) stroke(f.l!, f.w!, (f.u && PATH_SURFACE[f.u]) || SIDEWALK);
@@ -447,6 +534,7 @@ export function drawGround(
     const streets = rs.filter((f) => f.k === "street");
     const streetJs = layer === 0 ? js.filter((j) => CLASS[j[4]] === "street" && j[5] !== 0) : []; // pavements round street corners
     let shadow: HTMLCanvasElement | null = null;
+    let roadShape: HTMLCanvasElement | null = null; // this layer's asphalt as pixels (styled, ground level)
     if (!styled) {
       // pavements: both sides, or the sides OSM puts them on (p: bit 1 left, 2 right; 0 none)
       const sides = (f: Feature, w: number, c: string) => {
@@ -483,6 +571,7 @@ export function drawGround(
         sh.drawImage(canvases.asphalt, (SHADOW_DIR[0] * KERB_SHADOW.d) / mpt, (-SHADOW_DIR[1] * KERB_SHADOW.d) / mpt);
         sh.filter = "none"; sh.globalCompositeOperation = "destination-in"; sh.drawImage(canvases.asphalt, 0, 0);
         shadow = canvases.shadow;
+        roadShape = canvases.asphalt;
         ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(canvases.ink, 0, 0); ctx.drawImage(canvases.asphalt, 0, 0); ctx.restore();
       } else if (ra) for (const k of CLASS) filleted(ra, (g) => {
         for (const f of rs) if (f.k === k) stroke(f.l!, f.w! + 2 * g, ASPHALT_[k]);
@@ -532,13 +621,22 @@ export function drawGround(
       // styled (learned from AI repaints): each pass over all tracks of the layer, so parallel tracks share one
       // gravel bed with a dark edge only outside, and crossings stay clean; few, bold sleepers; rails as a dark
       // line under a white top, which reads zoomed in and out
+      // where track crosses or runs in a road, only the rails show on the asphalt: bed and sleepers go on a
+      // scratch canvas with the road shape cut out
+      const bed = roadShape && rl.length ? scratch("railbed") : null;
+      if (bed) { bed.setTransform(ctx.getTransform()); bed.lineCap = "round"; dc = bed; }
       if (layer > 0) for (const f of rl) { stroke(f.l!, 6, "#55565c"); stroke(f.l!, 5.4, "#cfcac0"); }
       for (const f of rl) stroke(f.l!, 5.3, "#706c65");
       const gravel = gravelPattern(mpt);
       for (const f of rl) { line(f.l!); dc.lineWidth = 4.7; dc.strokeStyle = gravel; dc.setLineDash([]); dc.stroke(); }
-      ctx.lineCap = "butt";
+      dc.lineCap = "butt";
       for (const f of rl) stroke(f.l!, 3.1, "#57504a", [0.45, 0.75]);
-      ctx.setLineDash([]);
+      dc.setLineDash([]);
+      if (bed && roadShape) {
+        bed.setTransform(1, 0, 0, 1, 0, 0); bed.globalCompositeOperation = "destination-out"; bed.drawImage(roadShape, 0, 0);
+        dc = ctx; ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(canvases.railbed, 0, 0); ctx.restore();
+      }
+      ctx.lineCap = "butt";
       // rails at 0.25 m/px: a ~2 px bright top on a dark body showing ~1 px each side (like the ink round houses)
       for (const f of rl) for (const s of [-0.85, 0.85]) stroke(offset(f.l!, s), 0.95, "#26272b");
       for (const f of rl) for (const s of [-0.85, 0.85]) stroke(offset(f.l!, s), 0.45, "#ffffff");
@@ -588,6 +686,84 @@ export function drawGround(
   }
 
   ctx.setLineDash([]);
+  // preset gardens: allotment beds (allotments.ts), bare earth with rows of greens on most, and the sheds' shadows
+  {
+    const beds = [new Path2D(), new Path2D(), new Path2D()], rows = new Path2D(); // bare earth, dark earth, greens
+    for (const f of features) {
+      if (f.k !== "beds" || !f.r) continue;
+      const [ax, ay] = f.r[0][0];
+      if (ax < x0 - 20 || ax > x1 + 20 || ay < y0 - 20 || ay > y1 + 20) continue;
+      for (const r of f.r) {
+        const h0 = Math.sin(r[0][0] * 12.9898 + r[0][1] * 78.233) * 43758.5453, h = h0 - Math.floor(h0), b = h < 0.35 ? 0 : h < 0.65 ? 1 : 2;
+        beds[b].moveTo(r[0][0], r[0][1]); for (const p of r.slice(1)) beds[b].lineTo(p[0], p[1]); beds[b].closePath();
+        if (b === 2 || h < 0.12) continue; // greens and fallow: no rows
+        for (const t of [0.3, 0.7]) { // two rows of plants along the bed
+          const a = [r[0][0] + (r[3][0] - r[0][0]) * t, r[0][1] + (r[3][1] - r[0][1]) * t], c = [r[1][0] + (r[2][0] - r[1][0]) * t, r[1][1] + (r[2][1] - r[1][1]) * t];
+          rows.moveTo(a[0], a[1]); rows.lineTo(c[0], c[1]);
+        }
+      }
+    }
+    for (const [i, c] of ["#a98559", "#87664a", "#6f9a42"].entries()) { ctx.fillStyle = c; ctx.fill(beds[i]); }
+    ctx.lineWidth = 0.35; ctx.lineCap = "butt"; ctx.setLineDash([0.45, 0.25]); ctx.strokeStyle = "#5f8a38"; ctx.stroke(rows); ctx.setLineDash([]); ctx.lineCap = "round";
+    ctx.lineWidth = 0.15; ctx.strokeStyle = "rgba(70,50,30,0.5)"; for (const b of beds) ctx.stroke(b);
+    const sh = new Path2D();
+    for (const f of features) {
+      if (f.k !== "shed" || !f.r) continue;
+      const r = f.r[0], L = (f.w ?? 2.2) * NET_SHADOW;
+      if (r[0][0] < x0 - 10 || r[0][0] > x1 + 10 || r[0][1] < y0 - 10 || r[0][1] > y1 + 10) continue;
+      for (let i = 0; i < r.length; i++) {
+        const p = r[i], q = r[(i + 1) % r.length];
+        sh.moveTo(p[0], p[1]); sh.lineTo(q[0], q[1]); sh.lineTo(q[0] + SHADOW_DIR[0] * L, q[1] + SHADOW_DIR[1] * L); sh.lineTo(p[0] + SHADOW_DIR[0] * L, p[1] + SHADOW_DIR[1] * L); sh.closePath();
+      }
+    }
+    ctx.fillStyle = "rgba(25,32,18,0.42)"; ctx.fill(sh, "nonzero");
+  }
+  // preset gardens: hedges' and fences' shadows (and pitchMarkings: the tennis windscreens') (gardens.ts; the hedges themselves are 3D), each swept down-sun by its
+  // height; a fence's lighter, the sun comes through it
+  for (const [kind, alpha] of [["hedge", 0.42], ["fence", 0.22], ["screen", 0.4]] as const) {
+    const sh = new Path2D();
+    for (const f of features) {
+      if (f.k !== kind || !f.l) continue;
+      const L = (f.w ?? 1.2) * NET_SHADOW, half = kind === "hedge" ? 0.4 : kind === "screen" ? 0.1 : 0.08;
+      for (let i = 1; i < f.l.length; i++) {
+        const a = f.l[i - 1], b = f.l[i], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (len < 0.1 || Math.max(a[0], b[0]) < x0 - 5 || Math.min(a[0], b[0]) > x1 + 5 || Math.max(a[1], b[1]) < y0 - 5 || Math.min(a[1], b[1]) > y1 + 5) continue;
+        const nx = (-(b[1] - a[1]) / len) * half, ny = ((b[0] - a[0]) / len) * half;
+        for (const s of [-1, 1]) {
+          const p = [a[0] + s * nx, a[1] + s * ny], q = [b[0] + s * nx, b[1] + s * ny];
+          sh.moveTo(p[0], p[1]); sh.lineTo(q[0], q[1]); sh.lineTo(q[0] + SHADOW_DIR[0] * L, q[1] + SHADOW_DIR[1] * L); sh.lineTo(p[0] + SHADOW_DIR[0] * L, p[1] + SHADOW_DIR[1] * L); sh.closePath();
+        }
+      }
+    }
+    ctx.fillStyle = `rgba(25,32,18,${alpha})`; ctx.fill(sh, "nonzero");
+  }
+  // the fences themselves: a thin weathered line (posts and rails are below a pixel)
+  ctx.beginPath();
+  // preset gardens: paved paths from the street to the front door
+  for (const f of features) if (f.k === "gpath" && f.l) {
+    ctx.beginPath(); ctx.moveTo(f.l[0][0], f.l[0][1]); for (const p of f.l.slice(1)) ctx.lineTo(p[0], p[1]);
+    ctx.lineCap = "butt"; ctx.lineWidth = (f.w ?? 1.2) + 0.3; ctx.strokeStyle = "#a9a192"; ctx.stroke();
+    ctx.lineWidth = f.w ?? 1.2; ctx.strokeStyle = "#e4ddd0"; ctx.stroke(); ctx.lineCap = "round";
+  }
+  ctx.beginPath();
+  for (const f of features) if (f.k === "fence" && f.l) { ctx.moveTo(f.l[0][0], f.l[0][1]); for (const p of f.l.slice(1)) ctx.lineTo(p[0], p[1]); }
+  ctx.lineWidth = 0.3; ctx.lineCap = "butt"; ctx.strokeStyle = "rgba(92,86,74,0.75)"; ctx.stroke(); ctx.lineCap = "round";
+  // preset treeShadow: crowns' shadows over everything on the ground, one shape (overlaps don't darken twice), each
+  // circle reaching back to its trunk's foot (a shadow cast true to the sun floats off on its own and reads as a stain),
+  // softly blurred
+  if (treeShadow) {
+    ctx.beginPath();
+    for (const [x, y, r] of [...objects.t, ...(objects.s ?? [])]) { // crowns and bushes (preset gardens)
+      const R = r * 1.15, cx = x + SHADOW_DIR[0] * R, cy = y + SHADOW_DIR[1] * R;
+      if (cx + R < x0 - 15 || cx - R > x1 + 15 || cy + R < y0 - 15 || cy - R > y1 + 15) continue;
+      ctx.moveTo(cx + R, cy); ctx.arc(cx, cy, R, 0, Math.PI * 2);
+    }
+    ctx.save();
+    ctx.filter = `blur(${treeShadow.blur / mpt}px)`;
+    ctx.fillStyle = `rgba(30,38,20,${treeShadow.alpha})`; ctx.fill("nonzero");
+    ctx.restore();
+  }
+
 }
 
 const CLASS = ["dirtroad", "lane", "street", "highway"];
@@ -617,6 +793,174 @@ function offset(l: P2[], d: number): P2[] {
     return [p[0] - (dy / L) * d, p[1] + (dx / L) * d];
   });
 }
+
+/** The smallest rectangle round a ring (one side on a hull edge): centre, unit long axis, length, width. */
+export function fitRect(ring: P2[]) {
+  let best: { c: P2; u: P2; L: number; W: number } | null = null, bestA = Infinity;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length], d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (d < 1e-6) continue;
+    const ux = (b[0] - a[0]) / d, uy = (b[1] - a[1]) / d;
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const [x, y] of ring) { const pu = x * ux + y * uy, pv = -x * uy + y * ux; u0 = Math.min(u0, pu); u1 = Math.max(u1, pu); v0 = Math.min(v0, pv); v1 = Math.max(v1, pv); }
+    const A = (u1 - u0) * (v1 - v0);
+    if (A >= bestA) continue;
+    bestA = A;
+    const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2, c: P2 = [cu * ux - cv * uy, cu * uy + cv * ux];
+    best = u1 - u0 >= v1 - v0 ? { c, u: [ux, uy], L: u1 - u0, W: v1 - v0 } : { c, u: [-uy, ux], L: v1 - v0, W: u1 - u0 };
+  }
+  return best;
+}
+
+/** lawn between the graves (the AI painting's warm yellow-green) */
+const GRAVE_LAWN = "#a9c15c";
+/**
+ * Drop shadows of the graves (preset graves; ground.ts lays them out, g = x, y, angle, head side per grave; the graves
+ * themselves are 3D, graves.ts): the low mound casts a short one, the headstone a long one, as strong as the AI
+ * painted them. Each shadow is the footprint swept along the shadow direction, all in one path (no double darkening).
+ * Only graves near this tile are drawn.
+ */
+function graves(ctx: CanvasRenderingContext2D, g: number[], [tx0, ty0, tx1, ty1]: number[], sd: P2) {
+  const S = 1.6, mound = new Path2D(), stone = new Path2D();
+  const sweep = (path: Path2D, pts: P2[], len: number) => {
+    for (let k = 0; k <= 4; k++) {
+      const ox = (sd[0] * len * k) / 4, oy = (sd[1] * len * k) / 4;
+      path.moveTo(pts[0][0] + ox, pts[0][1] + oy);
+      for (let i = 1; i < 4; i++) path.lineTo(pts[i][0] + ox, pts[i][1] + oy);
+      path.closePath();
+    }
+  };
+  for (let q = 0; q < g.length; q += 4) {
+    const x = g[q], y = g[q + 1];
+    if (x < tx0 - 4 || x > tx1 + 4 || y < ty0 - 4 || y > ty1 + 4) continue;
+    const a = (g[q + 2] * Math.PI) / 180, head = g[q + 3] ? -1 : 1, c = Math.cos(a), s = Math.sin(a);
+    const rect = (u0: number, w0: number, u1: number, w1: number): P2[] =>
+      ([[u0, w0], [u1, w0], [u1, w1], [u0, w1]] as P2[]).map(([u, w]) => [x + (u * c - w * s) * S, y + (u * s + w * c) * S]);
+    sweep(mound, rect(-0.48, -1.05, 0.48, 1.05), 0.45);
+    sweep(stone, rect(-0.4, head - 0.1, 0.4, head + 0.1), 2.0);
+  }
+  ctx.fillStyle = "rgba(30,40,15,0.3)"; ctx.fill(mound, "nonzero");
+  ctx.fillStyle = "rgba(30,40,15,0.42)"; ctx.fill(stone, "nonzero");
+}
+
+/**
+ * A football pitch marked out (preset pitchMarkings; ground.ts tags sport=soccer with v: 1), on its tightest
+ * rectangle: mowing stripes across it, then touchlines, halfway line, centre circle and spot, penalty and goal
+ * areas, penalty spots and arcs, goals behind the lines. Full-size measures (105 × 68 m), scaled down on small pitches.
+ */
+function pitchMarks(ctx: CanvasRenderingContext2D, ring: P2[]) {
+  const R = fitRect(ring);
+  if (!R || R.W < 12 || R.L < 18) return;
+  const inset = Math.min(2, R.W * 0.04), L = R.L / 2 - inset, W = R.W / 2 - inset; // lines a little inside the fence
+  const s = Math.min(1, (2 * L) / 100, (2 * W) / 64);
+  ctx.save();
+  ctx.translate(R.c[0], R.c[1]);
+  ctx.transform(R.u[0], R.u[1], -R.u[1], R.u[0], 0, 0); // x along the pitch, y across
+  // mowing stripes: bands across the pitch, ~1/14 of its length each
+  const n = Math.max(6, Math.round((2 * L) / 7) & ~1), band = (2 * L) / n;
+  ctx.fillStyle = "rgba(255,255,255,0.09)";
+  for (let i = 0; i < n; i += 2) ctx.fillRect(-L + i * band, -W - inset, band, 2 * (W + inset));
+  ctx.lineWidth = 0.3; ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.rect(-L, -W, 2 * L, 2 * W);
+  ctx.moveTo(0, -W); ctx.lineTo(0, W);
+  ctx.moveTo(9.15 * s, 0); ctx.arc(0, 0, 9.15 * s, 0, 2 * Math.PI);
+  for (const e of [-1, 1]) {
+    const x = e * L, pw = Math.min(20.16 * s, W - 1), gw = 9.16 * s, pd = 16.5 * s, gd = 5.5 * s, spot = 11 * s, r = 9.15 * s;
+    ctx.moveTo(x, -pw); ctx.lineTo(x - e * pd, -pw); ctx.lineTo(x - e * pd, pw); ctx.lineTo(x, pw);
+    ctx.moveTo(x, -gw); ctx.lineTo(x - e * gd, -gw); ctx.lineTo(x - e * gd, gw); ctx.lineTo(x, gw);
+    // the arc outside the penalty area, round the spot
+    const t = Math.acos(Math.min(1, (pd - spot) / r)), c = x - e * spot, a0 = e > 0 ? Math.PI - t : -t, a1 = e > 0 ? Math.PI + t : t;
+    ctx.moveTo(c + r * Math.cos(a0), r * Math.sin(a0)); ctx.arc(c, 0, r, a0, a1);
+  }
+  ctx.stroke();
+  ctx.fillStyle = "rgba(255,255,255,0.95)";
+  for (const [x, y] of [[0, 0], [-L + 11 * s, 0], [L - 11 * s, 0]]) { ctx.beginPath(); ctx.arc(x, y, 0.35, 0, 2 * Math.PI); ctx.fill(); }
+  // goals: a frame 7.32 m wide, its net 1.5 m behind the line
+  ctx.lineWidth = 0.35; ctx.strokeStyle = "rgba(250,250,250,0.95)";
+  for (const e of [-1, 1]) {
+    const x = e * L, g = 3.66 * s, d = e * Math.min(1.5, inset * 0.8);
+    ctx.beginPath(); ctx.moveTo(x, -g); ctx.lineTo(x + d, -g); ctx.lineTo(x + d, g); ctx.lineTo(x, g); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * Lanes of a running track round its infield (preset pitchMarkings; ground.ts flags tracks with an inner ring, v: 1):
+ * white lines 1.22 m apart parallel to the infield's edge, as many as fit, and the kerb line on the edge. Each line is
+ * the infield outline stroked twice, white and a little narrower in the track's colour, widest first.
+ */
+function trackLanes(ctx: CanvasRenderingContext2D, rings: P2[][]) {
+  const outer = fitRect(rings[0]);
+  const LANE = 1.22, HALF = 0.1;
+  for (const inner of rings.slice(1)) {
+    const R = fitRect(inner);
+    if (!outer || !R || R.W < 20) continue;
+    const n = Math.min(8, Math.floor(((outer.W - R.W) / 2 - 0.3) / LANE));
+    if (n < 2) continue;
+    ctx.beginPath(); ctx.moveTo(inner[0][0], inner[0][1]); for (const p of inner.slice(1)) ctx.lineTo(p[0], p[1]); ctx.closePath();
+    ctx.lineJoin = "round";
+    for (let i = n; i >= 1; i--) {
+      ctx.lineWidth = 2 * (i * LANE + HALF); ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.stroke();
+      ctx.lineWidth = 2 * (i * LANE - HALF); ctx.strokeStyle = FILL.track; ctx.stroke();
+    }
+    ctx.lineWidth = 0.4; ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.stroke(); // the kerb
+    ctx.lineJoin = "miter";
+  }
+}
+
+/** court surfaces (OSM surface=): clay (Germany's default), hard courts, grass and carpet keep the pitch green */
+const COURT: Record<string, string> = { clay: "#c8734f", sand: "#c8734f", hard: "#4f8a72", acrylic: "#4f8a72", asphalt: "#4f8a72", tartan: "#b0604a" };
+
+/**
+ * Tennis courts (preset pitchMarkings; ground.ts tags sport=tennis with v: 2 and the surface): the area in the court
+ * colour, then one court per 36.6 × 18.3 m cell of its tightest rectangle (clubs map a row of courts as one area):
+ * doubles and singles sidelines, baselines, service lines and the centre line in white, the net across in grey.
+ */
+/** Tennis courts on an area's tightest rectangle: one per 36.6 × 18.3 m cell (clubs map a row of courts as one area).
+ *  Per court: centre x, y, axis along the court ux, uy, scale (≤ 1 on small areas). ground.ts stores it (feature g),
+ *  page draws the lines, scene.ts (courts.ts) the nets. */
+export function courtLayout(rings: P2[][]): number[] {
+  const R = fitRect(rings[0]);
+  if (!R || R.W < 8 || R.L < 16) return [];
+  const along = Math.max(1, Math.round(R.L / 36.6)), across = Math.max(1, Math.round(R.W / 18.3));
+  const cl = R.L / along, cw = R.W / across, s = Math.min(1, (cl - 2) / 23.77, (cw - 1) / 10.97), out: number[] = [];
+  for (let i = 0; i < along; i++) for (let j = 0; j < across; j++) {
+    const a = -R.L / 2 + (i + 0.5) * cl, b = -R.W / 2 + (j + 0.5) * cw;
+    out.push(R.c[0] + a * R.u[0] - b * R.u[1], R.c[1] + a * R.u[1] + b * R.u[0], R.u[0], R.u[1], s);
+  }
+  return out;
+}
+
+/**
+ * Tennis courts (preset pitchMarkings; ground.ts tags sport=tennis with v: 2, the surface and the courts, g): the area
+ * in the court colour, then per court the doubles and singles sidelines, baselines, service lines and centre line in
+ * white, and the shadow of the net (the net itself is 3D: courts.ts).
+ */
+function tennisMarks(ctx: CanvasRenderingContext2D, rings: P2[][], surface: string | undefined, courts: number[], sd: P2) {
+  const colour = COURT[surface ?? "clay"] ?? (/grass|turf|carpet/.test(surface ?? "") ? null : COURT.clay);
+  const [bx0, by0, bx1, by1] = bounds(rings);
+  if (colour) { ctx.fillStyle = colour; ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0); }
+  const shadow = new Path2D();
+  for (let q = 0; q < courts.length; q += 5) {
+    const [cx, cy, ux, uy, s] = courts.slice(q, q + 5), hl = 11.885 * s, dw = 5.485 * s, sw = 4.115 * s, sv = 6.4 * s;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.transform(ux, uy, -uy, ux, 0, 0); // x along the court, y across
+    ctx.beginPath();
+    ctx.rect(-hl, -dw, 2 * hl, 2 * dw);
+    for (const e of [-1, 1]) { ctx.moveTo(-hl, e * sw); ctx.lineTo(hl, e * sw); ctx.moveTo(e * sv, -sw); ctx.lineTo(e * sv, sw); }
+    ctx.moveTo(-sv, 0); ctx.lineTo(sv, 0);
+    ctx.lineWidth = 0.25; ctx.strokeStyle = "rgba(255,255,255,0.95)"; ctx.setLineDash([]); ctx.stroke();
+    ctx.restore();
+    // the net's shadow: the net (1 m, posts 0.9 m beyond the doubles lines) swept down-sun
+    const n = dw + 0.9 * s, L = 1.0 * NET_SHADOW, ax = cx - uy * n, ay = cy + ux * n, bx = cx + uy * n, by = cy - ux * n;
+    shadow.moveTo(ax, ay); shadow.lineTo(bx, by); shadow.lineTo(bx + sd[0] * L, by + sd[1] * L); shadow.lineTo(ax + sd[0] * L, ay + sd[1] * L); shadow.closePath();
+  }
+  ctx.fillStyle = "rgba(25,30,20,0.4)"; ctx.fill(shadow, "nonzero");
+}
+/** shadow length per metre of height (the sun as treeShadow assumes) */
+const NET_SHADOW = 0.9;
 
 function bounds(rings: P2[][]) {
   let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;

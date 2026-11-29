@@ -26,12 +26,18 @@ import { fromPuwg, gugikTerrain, orthoChunks, toPuwg } from "./gugik.ts";
 import { lawns } from "./lawns.ts";
 import { playLayout } from "./playgrounds.ts";
 import { parkLayout } from "./parking.ts";
-import { rasterSampler, toUtm } from "./lgl.ts";
+import { courtLayout, fitRect } from "../page/ground.ts";
+import { lod2Files, rasterSampler, toUtm } from "./lgl.ts";
+import { parseLod2 } from "./lod2.ts";
 import { DERIVED, RAW, readJson } from "./paths.ts";
 import { REGIONS } from "./places.ts";
 import { ROAD, isOneway, roadWidth } from "./roadspec.ts";
 import { styleOf } from "./styles.ts";
 import { zg3dBases } from "./zg3d.ts";
+import { parcelsFile } from "./alkis.ts";
+import { gardenLines } from "./gardens.ts";
+import { allotmentLayout } from "./allotments.ts";
+import { screenLines } from "./courts.ts";
 
 type P2 = [number, number];
 const MARGIN = 0.02;
@@ -44,7 +50,7 @@ const R_EARTH = 6371000;
 /** p: the street's pavements (bit 1 left, 2 right of its direction; unset both), u: the surface (surfaceOf), both
  *  only with the preset's `streetDetail`; s: a track line's surface kind (trackKind); ref: a runway's designators;
  *  sh: a sheltered platform */
-export interface Feature { k: string; r?: P2[][]; l?: P2[]; w?: number; o?: 1; n?: number; y?: number; j?: number[][]; v?: number; b?: 1; e?: number[]; s?: string; p?: number; u?: string; ref?: string; sh?: 1 }
+export interface Feature { k: string; r?: P2[][]; l?: P2[]; w?: number; o?: 1; n?: number; y?: number; j?: number[][]; v?: number; b?: 1; e?: number[]; s?: string; p?: number; u?: string; ref?: string; sh?: 1; g?: number[] }
 
 const name = process.argv[2] ?? "tlv-core";
 const area = openArea(name);
@@ -60,20 +66,30 @@ const LAWNS = STYLED && styleOf(region.style).lawns && region.sources === "gugik
 /** Preset `waterDetail`: watercourses as lines, treatment basins murky, dry (intermittent) reservoirs a grassy
  *  basin (page/ground.ts draws the water's depth). */
 const WATER_DETAIL = STYLED && styleOf(region.style).waterDetail;
+/** Preset `pitchMarkings`: football pitches carry v: 1, tennis courts v: 2 and their surface (page/ground.ts marks them out). */
+const PITCH_MARKINGS = STYLED && styleOf(region.style).pitchMarkings;
+/** Preset `graves`: cemeteries carry g = their graves (page/ground.ts draws them). */
+const GRAVES = STYLED && styleOf(region.style).graves;
+/** House gardens: hedges and fences on the ALKIS property lines (gardens.ts). */
+const GARDENS = STYLED && styleOf(region.style).gardens && region.sources === "lgl";
 /** Preset `closedLines`: closed roads and paths (one-way roundabouts, loops) simplified as rings, not collapsed. */
 const CLOSED_LINES = STYLED && styleOf(region.style).closedLines;
 /** preset repaint: rail yards and platforms beside open-air track (page/ground.ts draws them) */
 const REPAINT = STYLED && styleOf(region.style).repaint;
 /** Preset `parkedCars`: the stall lines of the parking lots (parking.ts; the cars: scene.ts). */
 const PARKED = STYLED && styleOf(region.style).parkedCars;
+const SITES = STYLED && styleOf(region.style).constructionSites;
 /** Preset `playgrounds`: rubber safety pads and sandpits of the playgrounds (playgrounds.ts). */
 const PLAYGROUNDS = STYLED && styleOf(region.style).playgrounds;
 /** Preset `bridgeDetail`: bridge decks carried on to their abutments (below). */
 const BRIDGE_DETAIL = STYLED && styleOf(region.style).bridgeDetail;
+/** Preset bridgeAbutments (or bridgeDetail): the same, the abutments only. */
+const ABUTMENTS = BRIDGE_DETAIL || (STYLED && styleOf(region.style).bridgeAbutments);
 /** Geoid undulation: orthometric (MSL) + this = ellipsoid height (= sea level). */
 const GEOID = region.geoidM;
-/** Terrain grid posting (m) and how far past the area it reaches (deg; the render footprint of an edge tile). */
-const STEP = DGM ? 3 : 10, TMARGIN = DGM ? 0.008 : MARGIN;
+/** Terrain grid posting (m) and how far past the area it reaches (deg; the render footprint of an edge tile). LGL:
+ *  1.5 m, so walls between tracks at different levels (4.5 m apart) draw straight instead of as a staircase. */
+const STEP = region.sources === "lgl" ? 1.5 : DGM ? 3 : 10, TMARGIN = DGM ? 0.008 : MARGIN;
 const [S, W, N, E] = area.bbox;
 const bb = [S - MARGIN, W - MARGIN, N + MARGIN, E + MARGIN];
 const out = join(DERIVED, name, "ground");
@@ -191,6 +207,19 @@ function surfaceOf(s?: string): string | undefined {
  * A track's ground by its surface: only running tracks are red tartan. Racecourses and riding tracks are sand,
  * gravel or grass (the Zagreb Hipodrom: a grass gallop track, a gravel trotting track, a sand training track).
  */
+/**
+ * Preset pitchMarkings: a grass or turf pitch for several sports (or none named) that has a football pitch's size and
+ * shape is marked out as one (sports parks map their football fields as sport=multi): its tightest rectangle 60–125
+ * × 40–90 m, 1.2–1.9 times as long as wide, and filling at least 85% of it.
+ */
+function footballField(t: Record<string, string>, ring: P2[]) {
+  if (t.sport && t.sport !== "multi") return false;
+  if (t.surface && !/^(grass|artificial_turf)$/.test(t.surface)) return false;
+  const R = fitRect(ring);
+  if (!R || R.L < 60 || R.L > 125 || R.W < 40 || R.W > 90 || R.L / R.W < 1.2 || R.L / R.W > 1.9) return false;
+  const area = Math.abs(ring.reduce((a, [x, y], i) => { const [u, v] = ring[(i + 1) % ring.length]; return a + x * v - u * y; }, 0)) / 2;
+  return area / (R.L * R.W) > 0.85;
+}
 function trackKind(t: Record<string, string>): string {
   const s = t.surface ?? "";
   if (/^(sand|dirt|earth|ground|unpaved|compacted|clay)$/.test(s)) return "sand";
@@ -242,6 +271,7 @@ function areaKind(t: Record<string, string>): string | null {
     || ["grass", "meadow", "village_green", "recreation_ground"].includes(lu)) return "park";
   if (STYLED && ["vineyard", "allotments", "orchard"].includes(lu)) return lu; // the Kessel's slopes: own colours and rows
   if (["farmland", "orchard", "allotments", "plant_nursery", "greenhouse_horticulture", "vineyard"].includes(lu)) return "farm";
+  if (SITES && lu === "construction") return "construction"; // preset constructionSites
   if (["construction", "brownfield", "greenfield", "landfill"].includes(lu)) return "dirt";
   if (am === "parking") return "parking";
   if (t["area:highway"] || t.place === "square" || (t.highway === "pedestrian" && t.area === "yes")
@@ -287,13 +317,14 @@ for (const el of osm.elements) {
   if (el.type === "way" && el.geometry) {
     const g = geom(el.geometry);
     // a track way with a width is the track itself, closed or not (OSM: a closed leisure=track is a line unless area=yes)
-    const trackLine = t.leisure === "track" && t.area !== "yes" && Number(String(t.width).replace(",", ".")) > 0;
+    // (preset pitchMarkings: a closed one without a width too, as a lane line: filled, it covered the infield)
+    const trackLine = t.leisure === "track" && t.area !== "yes" && (Number(String(t.width).replace(",", ".")) > 0 || (PITCH_MARKINGS && closed(g)));
     if (closed(g) && !(t.highway && t.area !== "yes") && !t.railway && !trackLine) rings = [g];
     else if (trackLine || t.highway || t.railway || ["breakwater", "groyne", "pier"].includes(t.man_made) || /^(runway|taxiway)$/.test(t.aeroway ?? "")) {
       // a closed way as a ring, overlapping its first segment so the loop has no butt-end notch where it closes
       const ring = CLOSED_LINES && closed(g) ? simplifyRing(g.slice(0, -1), 0.3) : [];
       const l = ring.length > 2 ? [...ring, ring[1]] : simplifyLine(g, 0.3);
-      if (trackLine) { features.push({ k: "trackline", l, w: r1(Number(String(t.width).replace(",", "."))), s: trackKind(t) }); continue; }
+      if (trackLine) { features.push({ k: "trackline", l, w: r1(Number(String(t.width).replace(",", ".")) || 1.2), s: trackKind(t) }); continue; }
       if (t.aeroway) { // runway / taxiway centre lines at their width (OSM width, else 30 m / 10 m)
         const w = Number(String(t.width).replace(",", ".")) || (t.aeroway === "runway" ? 30 : 10);
         features.push({ k: GRASS.test(t.surface ?? "") ? "grassway" : t.aeroway, l, w: r1(w), ...(t.ref ? { ref: t.ref } : {}) });
@@ -301,7 +332,7 @@ for (const el of osm.elements) {
       }
       const layer = Number(t.layer) || (t.bridge && t.bridge !== "no" ? 1 : 0);
       const deck = isBridge(t) ? { b: 1 as const } : {}; // own deck in the render (bridges.ts)
-      if (el.nodes?.length === g.length) graph.push({ id: el.id, nodes: el.nodes, l: g, kind: t.railway ? "rail" : ROAD[t.highway] ? "road" : "path", bridge: isBridge(t) });
+      if (el.nodes?.length === g.length) graph.push({ id: el.id, nodes: el.nodes, l: g, kind: t.railway ? "rail" : ROAD[t.highway] ? "road" : "path", bridge: isBridge(t), ...(ROAD[t.highway] ? { w: roadWidth(t) } : {}) });
       if (t.railway) {
         const f: Feature = { k: "rail", l, ...(layer > 0 ? { y: layer } : {}), ...deck };
         features.push(f);
@@ -348,7 +379,10 @@ for (const el of osm.elements) {
   if (!k) continue;
   const r = rings.map((q) => simplifyRing(q, 0.3)).filter((q) => q.length >= 4);
   if (!r.length) continue;
-  features.push(k === "farm" || k === "meadow" ? { k, r, v: fieldShade(t, el.id) } : { k, r });
+  features.push(k === "farm" || k === "meadow" ? { k, r, v: fieldShade(t, el.id) }
+    : k === "pitch" && PITCH_MARKINGS && t.leisure === "pitch" && (/(^|;)\s*soccer\s*(;|$)/.test(t.sport ?? "") || footballField(t, r[0])) ? { k, r, v: 1 }
+    : k === "track" && PITCH_MARKINGS && r.length >= 2 && !/cycling|horse|equestrian|motor|karting|dog/.test(t.sport ?? "") ? { k, r, v: 1 } // a running track round an infield: lanes
+    : k === "pitch" && PITCH_MARKINGS && t.leisure === "pitch" && /(^|;)\s*tennis\s*(;|$)/.test(t.sport ?? "") ? { k, r, v: 2, ...(t.surface ? { s: t.surface } : {}), g: courtLayout(r).map((x) => Math.round(x * 1000) / 1000) } : { k, r });
   if (k === "water" || k === "wastewater") water.push({ r, river: /^(river|canal|stream|rapids)$/.test(t.water ?? "") || t.waterway === "riverbank" });
 }
 
@@ -397,6 +431,115 @@ if (main) {
   sea = [simplifyLine(ring, 0.3), ...chains.filter(closed).map((c) => simplifyRing(c, 0.3))]; // closed = islands/breakwaters
   features.unshift({ k: "sea", r: sea });
   features.push({ k: "shore", l: simplifyLine(main, 0.3) });
+}
+if (GRAVES) {
+  // Graves, laid out per field like a real cemetery (learned from an AI painting of the Pragfriedhof): the cemetery on
+  // a 0.5 m raster minus its paths, roads and water with a lawn margin, split into fields; each field's rows follow the
+  // paths along its own edges; a grave only where all of it is free. f.g = [x, y, angle, head side, …] per grave.
+  // drawn 1.6× life size (as the AI paints them: at true size a grave is 2–3 px and the rows blur into hatching)
+  const R = 0.5, MARGIN = 1.0, GW = 1.6, GL = 3.7, PU = 2.2, AISLE = 1.4;
+  const ways = features.filter((f) => f.l && /^(path|plaza|lane|dirtroad|sidewalk|street|highway|cycle|rail|grassway)$/.test(f.k));
+  const wet = features.filter((f) => f.r && /^(water|pool)$/.test(f.k));
+  let nCem = 0, nGraves = 0;
+  for (const f of features) {
+    if (f.k !== "cemetery") continue;
+    const rings = f.r!;
+    let [bx0, by0, bx1, by1] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [x, y] of rings[0]) { bx0 = Math.min(bx0, x); by0 = Math.min(by0, y); bx1 = Math.max(bx1, x); by1 = Math.max(by1, y); }
+    const W = Math.ceil((bx1 - bx0) / R) + 1, H = Math.ceil((by1 - by0) / R) + 1;
+    if (W * H > 3e7 || W < 4 || H < 4) continue;
+    const free = new Uint8Array(W * H), ang = new Float32Array(W * H).fill(NaN);
+    // inside the rings (even-odd), by scanline
+    const fillRings = (rs: P2[][], v: number) => {
+      for (let j = 0; j < H; j++) {
+        const y = by0 + (j + 0.5) * R, xs: number[] = [];
+        for (const r of rs) for (let i = 0, k = r.length - 1; i < r.length; k = i++) {
+          const [xi, yi] = r[i], [xk, yk] = r[k];
+          if (yi > y !== yk > y) xs.push(xi + ((y - yi) * (xk - xi)) / (yk - yi));
+        }
+        xs.sort((p, q) => p - q);
+        for (let q = 0; q + 1 < xs.length; q += 2) {
+          const c0 = Math.max(0, Math.ceil((xs[q] - bx0) / R - 0.5)), c1 = Math.min(W - 1, Math.floor((xs[q + 1] - bx0) / R - 0.5));
+          for (let c = c0; c <= c1; c++) free[j * W + c] = v;
+        }
+      }
+    };
+    fillRings(rings, 1);
+    for (const w of wet) fillRings(w.r!, 0);
+    // a segment clears a band (half its width + margin) and marks its direction just beyond, for the fields' angles
+    const stamp = (a: P2, b: P2, clear: number, weightBand: boolean) => {
+      const reach = clear + (weightBand ? 2 : 0), deg = ((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI % 90 + 90) % 90;
+      const c0 = Math.max(0, Math.floor((Math.min(a[0], b[0]) - reach - bx0) / R)), c1 = Math.min(W - 1, Math.ceil((Math.max(a[0], b[0]) + reach - bx0) / R));
+      const r0 = Math.max(0, Math.floor((Math.min(a[1], b[1]) - reach - by0) / R)), r1_ = Math.min(H - 1, Math.ceil((Math.max(a[1], b[1]) + reach - by0) / R));
+      const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1;
+      for (let j = r0; j <= r1_; j++) for (let c = c0; c <= c1; c++) {
+        const x = bx0 + (c + 0.5) * R, y = by0 + (j + 0.5) * R;
+        const u = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L2)), d = Math.hypot(x - a[0] - u * dx, y - a[1] - u * dy);
+        if (d < clear) free[j * W + c] = 0;
+        else if (weightBand && d < reach && free[j * W + c]) ang[j * W + c] = deg;
+      }
+    };
+    for (const r of rings) for (let i = 1; i < r.length; i++) stamp(r[i - 1], r[i], MARGIN, true);
+    for (const w of ways) {
+      const l = w.l!, half = (w.w ?? (w.k === "rail" ? 3 : 2)) / 2;
+      let wx0 = Infinity, wy0 = Infinity, wx1 = -Infinity, wy1 = -Infinity;
+      for (const [x, y] of l) { wx0 = Math.min(wx0, x); wy0 = Math.min(wy0, y); wx1 = Math.max(wx1, x); wy1 = Math.max(wy1, y); }
+      if (wx1 < bx0 - 10 || wx0 > bx1 + 10 || wy1 < by0 - 10 || wy0 > by1 + 10) continue;
+      for (let i = 1; i < l.length; i++) stamp(l[i - 1], l[i], half + MARGIN, true);
+    }
+    // fields: 4-connected parts of the free raster
+    const label = new Int32Array(W * H).fill(-1), graves: number[] = [];
+    for (let s0 = 0; s0 < W * H; s0++) {
+      if (!free[s0] || label[s0] >= 0) continue;
+      const cells: number[] = [s0], hist = new Float64Array(90);
+      label[s0] = s0;
+      for (let q = 0; q < cells.length; q++) {
+        const s = cells[q], c = s % W, j = (s - c) / W;
+        if (!Number.isNaN(ang[s])) hist[Math.floor(ang[s]) % 90]++;
+        for (const n of [c > 0 ? s - 1 : -1, c < W - 1 ? s + 1 : -1, j > 0 ? s - W : -1, j < H - 1 ? s + W : -1])
+          if (n >= 0 && free[n] && label[n] < 0) { label[n] = s0; cells.push(n); }
+      }
+      if (cells.length * R * R < 15) continue; // a scrap of lawn
+      let best = 0, bestW = -1;
+      for (let d = 0; d < 90; d++) { let sum = 0; for (let k = -2; k <= 2; k++) sum += hist[(d + k + 90) % 90] * (3 - Math.abs(k)); if (sum > bestW) { bestW = sum; best = d; } }
+      let sw = 0, sa = 0;
+      for (let k = -2; k <= 2; k++) { const h = hist[(best + k + 90) % 90]; sw += h; sa += h * (best + k); }
+      const deg = ((sw ? sa / sw : best) + 90) % 90;
+      // rows along the field's longer side: try both axes, keep the one that holds more graves
+      let bestSet: number[] = [];
+      for (const rot of [0, 90]) {
+        const a = ((deg + rot) * Math.PI) / 180, cu = Math.cos(a), su = Math.sin(a);
+        let u0 = Infinity, u1 = -Infinity, w0 = Infinity, w1 = -Infinity;
+        for (const s of cells) {
+          const c = s % W, j = (s - c) / W, x = bx0 + (c + 0.5) * R, y = by0 + (j + 0.5) * R;
+          const u = x * cu + y * su, w = -x * su + y * cu;
+          u0 = Math.min(u0, u); u1 = Math.max(u1, u); w0 = Math.min(w0, w); w1 = Math.max(w1, w);
+        }
+        const ok = (x: number, y: number) => {
+          const c = Math.floor((x - bx0) / R), j = Math.floor((y - by0) / R);
+          return c >= 0 && j >= 0 && c < W && j < H && label[j * W + c] === s0;
+        };
+        const set: number[] = [];
+        // row pairs head to head (headstones meet in the middle), an aisle between pairs
+        for (let w = w0; w + 2 * GL <= w1 + 0.01; w += 2 * GL + AISLE) for (const side of [0, 1]) {
+          const wc = w + GL / 2 + side * GL;
+          for (let u = u0; u + GW <= u1 + 0.01; u += PU) {
+            const uc = u + GW / 2;
+            let fits = true;
+            for (const [du, dw] of [[-GW / 2, -GL / 2], [GW / 2, -GL / 2], [-GW / 2, GL / 2], [GW / 2, GL / 2], [0, 0]]) {
+              const U = uc + du, Wv = wc + dw;
+              if (!ok(U * cu - Wv * su, U * su + Wv * cu)) { fits = false; break; }
+            }
+            if (fits) set.push(r1(uc * cu - wc * su), r1(uc * su + wc * cu), Math.round(((deg + rot) % 180) * 10) / 10, side);
+          }
+        }
+        if (set.length > bestSet.length) bestSet = set;
+      }
+      graves.push(...bestSet);
+    }
+    if (graves.length) { f.g = graves; nCem++; nGraves += graves.length / 4; }
+  }
+  console.log(`  graves: ${nGraves} in ${nCem} cemeteries`);
 }
 console.log(`  features: ${features.length} (${chains.length} coastline chains)`);
 
@@ -590,15 +733,21 @@ if (region.sources === "gugik") {
 // track beds (LGL): on the 3 m grid, nodes beside a track in a cutting sit on the cutting wall, so the draped
 // track zig-zags up and down. Every open-air track on the ground gets a smooth long profile (lowest DGM1 point
 // across the bed every metre, running median 15 m, then mean 20 m); nodes within the bed + one grid step take it,
-// blending back to the terrain over the next 4 m; the nearest track wins where beds run side by side
+// blending back to the terrain over the next 4 m. Where beds run side by side at different levels, the two profiles
+// blend linearly over RAMP m about the midline between them: a straight ramp along the tracks (a nearest-track-wins
+// step jumps a whole grid cell from row to row and draws a sawtooth cliff). Last, within NEAR m of a track the ground
+// rises or falls at most 1 m per metre from the beds: a survey's retaining wall beside the tracks becomes a 45°
+// embankment running along them (on the 3 m grid a diagonal wall is a staircase, and the tracks on it wobble)
 if (region.sources === "lgl") {
   const at = (x: number, y: number) => {
     const fx = Math.max(0, Math.min(grid.nx - 1.001, (x - grid.x0) / STEP)), fy = Math.max(0, Math.min(grid.ny - 1.001, (y - grid.y0) / STEP));
     const ix = Math.floor(fx), iy = Math.floor(fy), ax = fx - ix, ay = fy - iy, v = (a: number, b: number) => h[b * grid.nx + a];
     return (v(ix, iy) * (1 - ax) + v(ix + 1, iy) * ax) * (1 - ay) + (v(ix, iy + 1) * (1 - ax) + v(ix + 1, iy + 1) * ax) * ay;
   };
-  const FLAT = 2.7 + STEP, BLEND = 4;
-  const best = new Float32Array(n).fill(Infinity), target = new Float32Array(n);
+  const FLAT = 2.7 + STEP, BLEND = 4, RAMP = 2 * STEP + 1, NEAR = 15;
+  const near = new Uint8Array(n);
+  const best = new Float32Array(n).fill(Infinity), target = new Float32Array(n), who = new Int32Array(n).fill(-1);
+  const best2 = new Float32Array(n).fill(Infinity), target2 = new Float32Array(n); // the nearest other track
   let tracks = 0;
   for (const f of features) {
     if (f.k !== "rail" || f.y || f.b || !f.l || f.l.length < 2) continue;
@@ -620,7 +769,7 @@ if (region.sources === "lgl") {
     const prof = win(10, (v) => v.reduce((a, b) => a + b, 0) / v.length, med);
     tracks++;
     // nodes near each 1 m piece take the profile there
-    const R = FLAT + BLEND;
+    const R = FLAT + BLEND, RN = Math.max(R, NEAR);
     for (let k = 1; k < pts.length; k++) {
       const a = pts[k - 1], b = pts[k], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1e-9;
       const gx0 = Math.max(0, Math.floor((Math.min(a[0], b[0]) - R - grid.x0) / STEP)), gx1 = Math.min(grid.nx - 1, Math.ceil((Math.max(a[0], b[0]) + R - grid.x0) / STEP));
@@ -629,7 +778,12 @@ if (region.sources === "lgl") {
         const x = grid.x0 + ix * STEP, y = grid.y0 + iy * STEP, i = iy * grid.nx + ix;
         if (isWater[i]) continue;
         const u = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L2)), d = Math.hypot(x - a[0] - u * dx, y - a[1] - u * dy);
-        if (d < R && d < best[i]) { best[i] = d; target[i] = prof[k - 1] + (prof[k] - prof[k - 1]) * u; }
+        if (d < RN) near[i] = 1;
+        if (d >= R) continue;
+        const t = prof[k - 1] + (prof[k] - prof[k - 1]) * u;
+        if (who[i] === tracks) { if (d < best[i]) { best[i] = d; target[i] = t; } }
+        else if (d < best[i]) { if (who[i] >= 0) { best2[i] = best[i]; target2[i] = target[i]; } who[i] = tracks; best[i] = d; target[i] = t; }
+        else if (d < best2[i]) { best2[i] = d; target2[i] = t; }
       }
     }
   }
@@ -637,11 +791,33 @@ if (region.sources === "lgl") {
   for (let i = 0; i < n; i++) {
     if (best[i] === Infinity) continue;
     const t = best[i] <= FLAT ? 1 : 1 - (best[i] - FLAT) / BLEND, s = t * t * (3 - 2 * t);
-    const v = h[i] + (target[i] - h[i]) * s;
+    const w2 = best2[i] === Infinity ? 0 : 0.5 * Math.max(0, 1 - (best2[i] - best[i]) / RAMP);
+    const v = h[i] + (target[i] + (target2[i] - target[i]) * w2 - h[i]) * s;
     if (Math.abs(v - h[i]) > 0.05) moved++;
     h[i] = v;
   }
-  console.log(`  track beds: ${tracks} open-air track(s) levelled, ${moved} grid nodes moved`);
+  // slope limit near the tracks (chamfer sweeps, beds fixed): |h(i) - h(j)| <= distance(i, j) m
+  const fixedBed = (i: number) => best[i] <= FLAT || isWater[i] || !near[i];
+  const NB: Array<[number, number, number]> = [[-1, 0, STEP], [-1, -1, STEP * Math.SQRT2], [0, -1, STEP], [1, -1, STEP * Math.SQRT2]];
+  let limited = 0;
+  for (let round = 0; round < 2; round++) for (const dir of [1, -1]) {
+    for (let a = 0; a < grid.ny; a++) {
+      const iy = dir > 0 ? a : grid.ny - 1 - a;
+      for (let b = 0; b < grid.nx; b++) {
+        const ix = dir > 0 ? b : grid.nx - 1 - b, i = iy * grid.nx + ix;
+        if (fixedBed(i)) continue;
+        for (const [dx, dy, d] of NB) {
+          const jx = ix + dx * dir, jy = iy + dy * dir;
+          if (jx < 0 || jy < 0 || jx >= grid.nx || jy >= grid.ny) continue;
+          const j = jy * grid.nx + jx;
+          if (!near[j]) continue;
+          const v = Math.min(h[j] + d, Math.max(h[j] - d, h[i]));
+          if (v !== h[i]) { h[i] = v; limited++; }
+        }
+      }
+    }
+  }
+  console.log(`  track beds: ${tracks} open-air track(s) levelled, ${moved} grid nodes moved, ${limited} slope limits near them`);
 }
 
 // orthometric -> ellipsoid -> ENU up (Earth curvature drops the ellipsoid below the tangent plane)
@@ -660,11 +836,11 @@ const sample = (x: number, y: number) => {
   const ix = Math.floor(fx), iy = Math.floor(fy), ax = fx - ix, ay = fy - iy, i = iy * grid.nx + ix;
   return (h[i] * (1 - ax) + h[i + 1] * ax) * (1 - ay) + (h[i + grid.nx] * (1 - ax) + h[i + grid.nx + 1] * ax) * ay;
 };
-// preset bridgeDetail: an OSM bridge often ends short of its abutment, over the gap the terrain model leaves under
+// preset bridgeDetail / bridgeAbutments: an OSM bridge often ends short of its abutment, over the gap the terrain model leaves under
 // the bridge, so the road dips before the deck. Each abutment end (not a joint between bridge ways) runs on along
 // its direction to where the embankment tops out: the first point within 0.3 m of the highest terrain in the
 // next 15 m, at least 1 m (bridges.ts deckHeight, carried).
-if (BRIDGE_DETAIL) {
+if (ABUTMENTS) {
   const endUse = new Map<number, number>();
   for (const w of graph) if (w.bridge) for (const n of [w.nodes[0], w.nodes.at(-1)!]) endUse.set(n, (endUse.get(n) ?? 0) + 1);
   let n = 0, total = 0;
@@ -687,7 +863,40 @@ for (const f of ["roads.json", "rails.json"]) {
   if (!existsSync(join(RAW, name, f))) continue;
   for (const e of readJson(join(RAW, name, f)).elements) if (e.tags?.tunnel === "yes" && e.nodes?.length) portals.add(e.nodes[0]).add(e.nodes.at(-1));
 }
-const ends = bridgeEnds(graph, sample, portals);
+// LoD2 roofs under the bridge decks (lgl): a deck never runs through a low roof below it (bridges.ts clearRoofs)
+let roofs: ((x: number, y: number) => number) | undefined;
+if (region.sources === "lgl" && graph.some((w) => w.bridge)) {
+  const G = 10, grid = new Map<string, number[][]>();
+  const near = new Set<string>(); // only the 10 m cells round a bridge are indexed
+  for (const w of graph) if (w.bridge) for (let i = 1; i < w.l.length; i++) {
+    const [a, b] = [w.l[i - 1], w.l[i]], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5);
+    for (let j = 0; j <= n; j++) {
+      const x = a[0] + ((b[0] - a[0]) * j) / n, y = a[1] + ((b[1] - a[1]) * j) / n;
+      for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) near.add(`${Math.floor(x / G) + dx}_${Math.floor(y / G) + dy}`);
+    }
+  }
+  for (const f of lod2Files(area.bbox)) for (const b of parseLod2(f.xml, area.bbox, region.geoidM)) for (let i = 0; i < b.roof.length; i += 9) {
+    const t = b.roof.slice(i, i + 9);
+    for (let gx = Math.floor(Math.min(t[0], t[3], t[6]) / G); gx <= Math.floor(Math.max(t[0], t[3], t[6]) / G); gx++)
+      for (let gy = Math.floor(Math.min(t[1], t[4], t[7]) / G); gy <= Math.floor(Math.max(t[1], t[4], t[7]) / G); gy++) {
+        const k = `${gx}_${gy}`;
+        if (!near.has(k)) continue;
+        if (!grid.has(k)) grid.set(k, []);
+        grid.get(k)!.push(t);
+      }
+  }
+  roofs = (x, y) => {
+    let top = -Infinity;
+    for (const [ax, ay, az, bx, by, bz, cx, cy, cz] of grid.get(`${Math.floor(x / G)}_${Math.floor(y / G)}`) ?? []) {
+      const d = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+      if (Math.abs(d) < 1e-9) continue;
+      const l1 = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / d, l2 = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / d, l3 = 1 - l1 - l2;
+      if (l1 >= 0 && l2 >= 0 && l3 >= 0) top = Math.max(top, l1 * az + l2 * bz + l3 * cz);
+    }
+    return top;
+  };
+}
+const ends = bridgeEnds(graph, sample, portals, roofs);
 for (const [id, e] of ends) { const f = deckFeatures.get(id); if (f) f.e = e; }
 writeFileSync(join(out, "bridge-ends.json"), JSON.stringify(Object.fromEntries(ends)));
 // watercourses: rivers, streams, canals, ditches and drains above ground, at their OSM width or the usual one
@@ -723,6 +932,29 @@ if (LAWNS) {
   const blocks = await lawns(orthoChunks(box), pbox, (e, n) => { const [la, lo] = fromPuwg(e, n), [x, y] = toEnu(lo, la); return [r1(x), r1(y)]; });
   for (const r of blocks) features.push({ k: "lawn", r });
   console.log(`  lawns: ${blocks.length} blocks, ${blocks.reduce((a, b) => a + b.length, 0)} outlines from the orthophoto`);
+}
+// tennis courts: windscreens round each group of courts (courts.ts; 3D in scene.ts)
+if (PITCH_MARKINGS) {
+  const s = screenLines(features.filter((f) => f.k === "pitch" && f.v === 2).map((f) => f.r![0]));
+  features.push(...s);
+  console.log(`  tennis windscreens: ${s.length}`);
+}
+// preset gardens: the buildings of the LoD2 model, read once for the allotments and the house gardens
+if (GARDENS) {
+  const dwellings: Array<{ fp: P2[]; fn: string }> = [];
+  for (const f of lod2Files(area.bbox)) for (const b of parseLod2(f.xml, area.bbox, region.geoidM)) dwellings.push({ fp: b.footprint, fn: b.fn });
+  // allotments plot by plot (allotments.ts)
+  const lots = allotmentLayout(features, dwellings.map((d) => d.fp));
+  for (const f of lots) features.push(f);
+  console.log(`  allotments: ${lots.filter((f) => f.k === "beds").length} plots, ${lots.filter((f) => f.k === "shed").length} sheds`);
+  // house gardens: hedges and fences along the property lines of the parcels dwellings stand on (gardens.ts)
+  if (existsSync(parcelsFile(name))) {
+    const cs = [[S, W], [S, E], [N, W], [N, E]].map(([la, lo]) => toEnu(lo, la));
+    const box = [Math.min(...cs.map((c) => c[0])), Math.min(...cs.map((c) => c[1])), Math.max(...cs.map((c) => c[0])), Math.max(...cs.map((c) => c[1]))];
+    const lines = gardenLines(readJson(parcelsFile(name)).parcels, dwellings, features, toEnu, box);
+    for (const f of lines) features.push(f);
+    console.log(`  gardens: ${lines.filter((f) => f.k === "hedge").length} hedges, ${lines.filter((f) => f.k === "fence").length} fences, ${lines.reduce((q, f) => q + (f.k === "bushes" ? f.g!.length / 5 : 0), 0)} bushes, ${lines.filter((f) => f.k === "gpath").length} front paths`);
+  } else console.log(`  gardens: no ALKIS parcels (run fetch for them): no house gardens`);
 }
 writeFileSync(join(out, "features.json"), JSON.stringify(features));
 let lo = Infinity, hi = -Infinity;

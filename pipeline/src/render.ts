@@ -54,7 +54,7 @@ const COPERNICUS = "Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus De
 /** Sources of the render manifest, per region data source (places.ts `sources`). */
 const SOURCE: Record<string, string> = {
   tlv: "Tel Aviv-Yafo Municipality open data",
-  lgl: "Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0 (LoD2, DGM1, nDOM1; verändert)",
+  lgl: "Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0 (LoD2, DGM1, nDOM1, ALKIS; verändert)",
   hzl: "Herzliya Municipality GIS",
   zg3d: "Grad Zagreb, ZG3D 2022, data.zagreb.hr (Otvorena dozvola; izmijenjeno)",
   gugik: "Opracowano na podstawie materiałów państwowego zasobu geodezyjnego i kartograficznego (GUGiK: modele 3D budynków LoD1/LoD2, BDOT10k, NMT, NMPT, ortofotomapa)",
@@ -92,6 +92,11 @@ async function openPage(browser: Awaited<ReturnType<typeof chromium.launch>>, di
     const type = file.endsWith(".js") ? "text/javascript" : file.endsWith(".json") ? "application/json" : file.endsWith(".bin") ? "application/octet-stream"
       : file.endsWith(".jpg") ? "image/jpeg" : file.endsWith(".png") ? "image/png" : "text/html";
     if (!existsSync(file)) return route.fulfill({ status: 404 });
+    const range = /^bytes=(\d+)-(\d+)$/.exec(route.request().headers()["range"] ?? ""); // height.bin comes in parts (renderer.ts)
+    if (range) {
+      const body = readFileSync(file), a = Number(range[1]), b = Math.min(body.length - 1, Number(range[2]));
+      return route.fulfill({ status: 206, body: body.subarray(a, b + 1), contentType: type, headers: { "Content-Range": `bytes ${a}-${b}/${body.length}` } });
+    }
     return route.fulfill({ body: readFileSync(file), contentType: type });
   });
   page.on("console", (m) => { if (m.type() === "warning") console.warn(`  page: ${m.text()}`); });

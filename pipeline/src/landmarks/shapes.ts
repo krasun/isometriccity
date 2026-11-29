@@ -8,8 +8,8 @@
 
 export type P2 = [number, number];
 /** bare: 1 = no roof furniture; 2 = also a bridge deck: a drop shadow instead of a footprint shadow; 3 = no shadow (hand-built
- * structures whose footprint is only a bounding box) */
-export type Look = { roof: number[] | null; wall: number[] | null; style: number; bare?: 1 | 2 | 3 };
+ * structures whose footprint is only a bounding box); 4 = as 3, and level tops plain (no flat-roof sheets: graves) */
+export type Look = { roof: number[] | null; wall: number[] | null; style: number; bare?: 1 | 2 | 3 | 4 };
 export type Piece = { roof: number[]; wall: number[]; footprint: P2[]; height: number; base: number; look: Look };
 
 export const CLAD = 4; // façade style: cladding lines, no windows, no rooftop clutter
@@ -111,4 +111,24 @@ export function panel(p: Piece, line: P2[], z0: number, z1: number, closed = tru
     quad(p, [f[1], f[0], f[3], f[2]]);
     s += L;
   }
+}
+
+/** drop the LoD2 triangles whose centre lies in `inside` (e.g. a surveyed spire to be rebuilt) */
+export function cut(m: { roof: number[]; wall: number[] }, inside: (x: number, y: number) => boolean) {
+  const keep = (a: number[], stride: number) => {
+    const out: number[] = [];
+    for (let i = 0; i + 3 * stride - 1 < a.length; i += 3 * stride) {
+      const x = (a[i] + a[i + stride] + a[i + 2 * stride]) / 3, y = (a[i + 1] + a[i + stride + 1] + a[i + 2 * stride + 1]) / 3;
+      if (!inside(x, y)) for (let k = 0; k < 3 * stride; k++) out.push(a[i + k]);
+    }
+    return out;
+  };
+  m.roof.splice(0, m.roof.length, ...keep(m.roof, 3));
+  m.wall.splice(0, m.wall.length, ...keep(m.wall, 5));
+}
+
+/** flat triangle in a vertical plane, both sides (gables in front of a wall) */
+export function tri2(p: Piece, a: number[], b: number[], c: number[], base: number) {
+  const s = (v: number[]) => [v[0], v[1], v[2], (v[0] + v[1]) * 0.7, v[2] - base]; // façade coordinates: any steady along-axis
+  p.wall.push(...s(a), ...s(b), ...s(c), ...s(a), ...s(c), ...s(b));
 }
