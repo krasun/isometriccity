@@ -275,6 +275,9 @@ const name = process.argv[2] ?? "tlv-core";
 const area = openArea(name);
 const bbox = area.bbox;
 const region = REGIONS[area.region];
+/** Data source of this area (area override wins over the region default). */
+const sources = area.sources ?? region.sources;
+
 /**
  * Styled look (places.ts `look`): OSM looks and landmarks on the LoD2 meshes, tunnel portals, bridge models. Zagreb
  * (sources "zg3d") gets them too: its LoD2 is drawn the same way (page/renderer.ts) for its painter.
@@ -305,7 +308,7 @@ function facadeFlags(b: Lod2Building): number {
   return f;
 }
 /** Buildings are LoD2 meshes and tree crowns come from a surface model (LGL, GUGiK), not from OSM. */
-const LOD2 = region.sources === "lgl" || region.sources === "gugik";
+const LOD2 = sources === "lgl" || sources === "gugik";
 /** Geoid undulation: orthometric (MSL) + this = ellipsoid height. */
 const GEOID = region.geoidM;
 const raw = join(RAW, name);
@@ -338,7 +341,7 @@ const mappedTrees: P2[] = []; // zg3d: OSM natural=tree, which generated crowns 
 const meshes: Lod2Building[] = [];
 
 // 1. Tel Aviv-Yafo municipal buildings: surveyed heights.
-const tlv = region.sources === "tlv" ? readJson(join(raw, "tlv_buildings.geojson")) : { features: [] };
+const tlv = sources === "tlv" ? readJson(join(raw, "tlv_buildings.geojson")) : { features: [] };
 for (const f of tlv.features) {
   const p = f.properties, g = f.geometry;
   if (!g) continue;
@@ -463,6 +466,27 @@ if (region.sources === "tlv" && existsSync(join(raw, "osm_parts.json")) && PARTS
   }
   console.log(`  osm 3D: ${swapped.length} of ${cands.length} candidate buildings swapped (--parts ${PARTS_N})`);
 }
+
+// 1c. Herzliya municipal buildings (layer 123, Trig survey 09/2021): footprints + calculated heights.
+const hzl = sources === "hzl" ? readJson(join(raw, "hzl_buildings.geojson")) : { features: [] };
+let hzlMeasured = 0, hzlFloors = 0, hzlDefault = 0;
+for (const f of hzl.features) {
+  const p = f.properties, g = f.geometry;
+  if (!g) continue;
+  const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+  const kind = p.PUB_PRVT === "ציבורי" ? "public" : "regular";
+  const floors = parseFloat(p.Num_floors);
+  const measured = p.BLDG_HT > 0 ? p.BLDG_HT : 0;
+  let h = measured || (floors ? floors * FLOOR + 1 : 0) || 4;
+  if (measured) hzlMeasured++; else if (floors) hzlFloors++; else hzlDefault++;
+  for (const poly of polys) {
+    const ring = ringFromLonLat(poly[0]);
+    if (!ring) continue;
+    buildings.push({ ring, h: Math.max(3, h), s: style(h, kind, p.OBJECTID_1 ?? buildings.length), g: null });
+    tlvCover.push(ring);
+  }
+}
+if (sources === "hzl") console.log(`  hzl buildings: ${buildings.length} (height: ${hzlMeasured} surveyed, ${hzlFloors} from floors, ${hzlDefault} default)`);
 
 // 1b. LoD2 buildings (real roofs) and tree crowns from a surface model: LGL (LoD2, nDOM1) or GUGiK
 // (LoD2 + LoD1 2024, NMPT − NMT).
@@ -716,7 +740,7 @@ for (const el of osm.elements) {
     if (!t.building) continue;
   }
   if (el.type === "node" && t.natural === "tree") {
-    if (LOD2) continue; // the surface model's crowns include them
+    if (LOD2 || sources === "hzl") continue; // the surface model's crowns / municipal tree survey include them
     const p = toEnu(el.lon, el.lat);
     if (OSM_MESH) { trees.push(osmTreeCrown(t, p[0], p[1])); mappedTrees.push([p[0], p[1]]); continue; } // size, species from tags
     trees.push([p[0], p[1], 3, 6]); continue;
@@ -828,7 +852,102 @@ const lookAt = (pt: P2) => {
 }
 
 // 3. Tree crowns from 2024 canopy polygons: one crown per ~6 m cell inside each polygon.
-const can = region.sources === "tlv" ? readJson(join(raw, "tlv_canopy.geojson")) : { features: [] };
+// 3a. Herzliya 2023 tree survey (layer 441): one crown per surveyed tree, crown height from the survey.
+const hzt = sources === "hzl" ? readJson(join(raw, "hzl_trees.geojson")) : { features: [] };
+for (const f of hzt.features) {
+  const g = f.geometry;
+  if (!g || g.type !== "Point") continue;
+  const p = toEnu(g.coordinates[0], g.coordinates[1]);
+  const hh = parseFloat(f.properties?.["גובה"]) || 6;
+  const h = Math.min(28, Math.max(3, hh));
+  const r = Math.min(7, Math.max(1.5, h * 0.45));
+  trees.push([p[0], p[1], r, Math.max(2, h - r * 0.85)]); // crown centre: crown top ~= surveyed tree height
+}
+if (sources === "hzl") console.log(`  hzl trees: ${hzt.features.length}`);
+
+// 3b. Herzliya single trees (layer 442, 2020-2023 merge): add only trees >8 m from any survey tree.
+const hzt2 = sources === "hzl" ? readJson(join(raw, "hzl_trees2.geojson")) : { features: [] };
+let hzl2Added = 0, hzl2Dup = 0;
+{
+  const cell = 16, grid = new Map<string, number[]>();
+  const key = (x: number, y: number) => `${Math.floor(x / cell)}_${Math.floor(y / cell)}`;
+  trees.forEach((t, i) => {
+    const k = key(t[0], t[1]);
+    (grid.get(k) ?? grid.set(k, []).get(k)!).push(i);
+  });
+  const near = (x: number, y: number) => {
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (const i of grid.get(key(x + dx * cell, y + dy * cell)) ?? [])
+          if ((trees[i][0] - x) ** 2 + (trees[i][1] - y) ** 2 < 64) return true;
+    return false;
+  };
+  // layer 442 is a merge of two vintages and contains internal duplicates: pre-dedup at 1 m
+  const seen2: Array<[number, number]> = [];
+  const cell2 = new Map<string, Array<[number, number]>>();
+  const dup2 = (x: number, y: number) => {
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++)
+        for (const q of cell2.get(`${Math.floor((x + dx * cell) / cell)}_${Math.floor((y + dy * cell) / cell)}`) ?? [])
+          if ((q[0] - x) ** 2 + (q[1] - y) ** 2 < 1) return true;
+    return false;
+  };
+  let hzl2Self = 0;
+  for (const f of hzt2.features) {
+    const g = f.geometry;
+    if (!g || g.type !== "Point") continue;
+    const p = toEnu(g.coordinates[0], g.coordinates[1]);
+    if (dup2(p[0], p[1])) { hzl2Self++; continue; }
+    const k2 = `${Math.floor(p[0] / cell)}_${Math.floor(p[1] / cell)}`;
+    (cell2.get(k2) ?? cell2.set(k2, []).get(k2)!).push([p[0], p[1]]);
+    if (near(p[0], p[1])) { hzl2Dup++; continue; }
+    const hh = parseFloat(f.properties?.Gova) || 6;
+    const h = Math.min(28, Math.max(3, hh));
+    const r = Math.min(7, Math.max(1.5, h * 0.45));
+    trees.push([p[0], p[1], r, Math.max(2, h - r * 0.85)]);
+    hzl2Added++;
+  }
+  if (hzl2Self) console.log(`  hzl single trees: ${hzl2Self} internal duplicates collapsed`);
+}
+if (sources === "hzl") console.log(`  hzl single trees: ${hzl2Added} added, ${hzl2Dup} duplicates of survey skipped`);
+
+// 3c. OPTIONAL DISPLAY FILTER - DISABLED by default (decision 2026-11-16: source trees stay visible;
+// an OSM pitch polygon is not evidence that a surveyed tree is wrong). When enabled, it drops trees
+// deep inside a small/mid sports pitch (leisure=pitch): heuristic, reversible - raw sources untouched.
+// Known limitations: survey ages differ, georegistration uncertainty ~several m, velodrome/stadium
+// infields and school yards can have real trees. Age/alignment limits are reported, not corrected.
+const PITCH_TREE_FILTER = false;
+if (PITCH_TREE_FILTER && sources === "hzl" && trees.length) {
+  const gj = readJson(join(raw, "ground.json"));
+  const pitches: P2[][] = [];
+  for (const el of gj.elements) {
+    if (el.type === "way" && el.tags?.leisure === "pitch" && el.geometry?.length >= 4) {
+      const ring = ringFromLonLat(el.geometry.map((p: { lon: number; lat: number }) => [p.lon, p.lat]));
+      if (ring) pitches.push(ring);
+    }
+  }
+  const edgeDist = (x: number, y: number, ring: P2[]) => {
+    let best = Infinity;
+    for (let i = 0; i < ring.length; i++) {
+      const [ax, ay] = ring[i], [bx, by] = ring[(i + 1) % ring.length];
+      const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy || 1e-9;
+      const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2));
+      best = Math.min(best, Math.hypot(x - (ax + t * dx), y - (ay + t * dy)));
+    }
+    return best;
+  };
+  const smallPitch = (ring: P2[]) => {
+    const xs = ring.map((p) => p[0]), ys = ring.map((p) => p[1]);
+    return Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) < 60;
+  };
+  const before = trees.length;
+  const keptTrees = trees.filter(([x, y]) => !pitches.some((ring) => smallPitch(ring) && inside([x, y], ring) && edgeDist(x, y, ring) > 6));
+  if (before !== keptTrees.length) console.log(`  dropped ${before - keptTrees.length} trees deep inside sports pitches (optional display filter, see comment)`);
+  trees.length = 0;
+  trees.push(...keptTrees);
+}
+
+const can = sources === "tlv" ? readJson(join(raw, "tlv_canopy.geojson")) : { features: [] };
 for (const f of can.features) {
   const g = f.geometry;
   if (!g) continue;

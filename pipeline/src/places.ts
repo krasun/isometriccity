@@ -102,13 +102,14 @@ export interface Region {
    * Where buildings, trees and terrain come from beyond OSM (data only; how they are drawn is `look`):
    *   "tlv"  Tel Aviv-Yafo municipal GIS (buildings + canopy), Copernicus GLO-30 terrain
    *   "lgl"  LGL Baden-Württemberg open data: LoD2 buildings, nDOM1 tree crowns, DGM1 terrain
+   *   "hzl"  Herzliya municipal GIS (buildings + 2023 tree survey, local download), Copernicus GLO-30
    *   "zg3d" City of Zagreb ZG3D 2022 LoD2 buildings (zg3d.ts), OSM trees, Copernicus GLO-30 terrain
    *   "gugik" GUGiK (Poland) open data: LoD2 + LoD1 2024 buildings with their BDOT10k function, the buildings
    *          they lack from BDOT10k and OSM outlines (roofs fitted to the NMPT: fitroof.ts), tree crowns from
    *          NMPT − NMT, NMT terrain (gugik.ts; the powiats in `teryt`)
    *   unset  OSM buildings and trees, Copernicus GLO-30 terrain
    */
-  sources?: "tlv" | "lgl" | "zg3d" | "gugik";
+  sources?: "tlv" | "lgl" | "hzl" | "zg3d" | "gugik";
   /** sources "gugik": TERYT codes of the powiats (counties) whose buildings the areas need, e.g. ["1219"]. */
   teryt?: string[];
   /**
@@ -190,7 +191,7 @@ export const REGIONS: Record<string, Region> = {
     ],
     airport: { lat: 32.0055, lon: 34.8854, runwayHeadingDeg: 117 }, // Ben Gurion, runway 12
     credits: [
-      "Map data © OpenStreetMap contributors · Tel Aviv-Yafo Municipality",
+      "Map data © OpenStreetMap contributors · Tel Aviv-Yafo Municipality · Herzliya Municipality GIS",
       "Terrain: Copernicus DEM © DLR, Airbus DS · Painted with AI",
     ],
     geoidM: 19.1,
@@ -374,6 +375,7 @@ export const REGIONS: Record<string, Region> = {
 
 export const CITIES: Record<string, City> = {
   "tel-aviv-yafo": { title: "Tel Aviv-Yafo", region: "israel-center", center: [32.0745, 34.7810], widthM: 5200 },
+  herzliya: { title: "Herzliya", region: "israel-center", center: [32.1653, 34.8258], widthM: 7500 },
   stuttgart: { title: "Stuttgart", region: "stuttgart", center: [48.7784, 9.18], widthM: 3000 },
   zagreb: { title: "Zagreb", region: "zagreb", center: [45.8131, 15.9772], widthM: 3000 },
   wieliczka: { title: "Wieliczka", region: "wieliczka", center: [49.9825, 20.0585], widthM: 2000 },

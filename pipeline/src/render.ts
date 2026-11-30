@@ -55,11 +55,13 @@ const COPERNICUS = "Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus De
 const SOURCE: Record<string, string> = {
   tlv: "Tel Aviv-Yafo Municipality open data",
   lgl: "Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0 (LoD2, DGM1, nDOM1, ALKIS; verändert)",
+  hzl: "Herzliya Municipality GIS",
   zg3d: "Grad Zagreb, ZG3D 2022, data.zagreb.hr (Otvorena dozvola; izmijenjeno)",
   gugik: "Opracowano na podstawie materiałów państwowego zasobu geodezyjnego i kartograficznego (GUGiK: modele 3D budynków LoD1/LoD2, BDOT10k, NMT, NMPT, ortofotomapa)",
 };
-// a region without its own source (OSM only) credits OSM and the terrain
-const SOURCE_CREDIT = SOURCE[REGIONS[area.region].sources ?? ""];
+// a region (or an area overriding its sources) without its own source (OSM only) credits OSM and the terrain
+const areaSources = (area as { sources?: string }).sources ?? REGIONS[area.region].sources;
+const SOURCE_CREDIT = SOURCE[areaSources ?? ""];
 export const ATTRIBUTIONS = ["© OpenStreetMap contributors (ODbL)", ...(SOURCE_CREDIT ? [SOURCE_CREDIT] : []), COPERNICUS];
 
 const T = CAMERA.tile;
