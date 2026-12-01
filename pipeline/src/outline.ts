@@ -83,20 +83,24 @@ export function outlinePixels(): Pt[][] | null {
  */
 interface EdgeIndex {
   /** outer border segments, bucketed by CELL² cells (each segment in every cell its bbox touches) */
-  cells: Map<string, Array<[Pt, Pt]>>;
+  cells: Map<number, Array<[Pt, Pt]>>;
   all: Array<[Pt, Pt]>;
   /** every ring segment by BAND-high horizontal band, for the inside test: [ring, a, b] */
   bands: Map<number, Array<[number, Pt, Pt]>>;
   rings: number;
 }
 const CELL = 1024, BAND = 256;
+/** numeric cell key (no string per lookup: called millions of times per export) */
+const cellKey = (x: number, y: number) => x * 1048576 + y;
+let odd = new Uint8Array(0);
+let rowY = NaN, rowIx: EdgeIndex | null = null, rowCross: number[] = [];
 const edgeCache = new Map<string, EdgeIndex>();
 function edgeIndex(rings: Pt[][]): EdgeIndex {
   const region = activeRegion();
   if (!edgeCache.has(region)) {
     const TOL = 160; // 40 m: simplified shared borders don't coincide exactly
     const near = (q: Pt, r: Pt[]) => insideRing(q, r) || r.some((a, i) => segDist(q, a, r[(i + 1) % r.length]) < TOL);
-    const all: Array<[Pt, Pt]> = [], cells = new Map<string, Array<[Pt, Pt]>>(), bands = new Map<number, Array<[number, Pt, Pt]>>();
+    const all: Array<[Pt, Pt]> = [], cells = new Map<number, Array<[Pt, Pt]>>(), bands = new Map<number, Array<[number, Pt, Pt]>>();
     rings.forEach((r, k) => r.forEach((a, i) => {
       const b = r[(i + 1) % r.length];
       for (let y = Math.floor(Math.min(a[1], b[1]) / BAND); y <= Math.floor(Math.max(a[1], b[1]) / BAND); y++) {
@@ -108,7 +112,7 @@ function edgeIndex(rings: Pt[][]): EdgeIndex {
       all.push([a, b]);
       for (let x = Math.floor(Math.min(a[0], b[0]) / CELL); x <= Math.floor(Math.max(a[0], b[0]) / CELL); x++)
         for (let y = Math.floor(Math.min(a[1], b[1]) / CELL); y <= Math.floor(Math.max(a[1], b[1]) / CELL); y++) {
-          const c = `${x}_${y}`;
+          const c = cellKey(x, y);
           if (!cells.has(c)) cells.set(c, []);
           cells.get(c)!.push([a, b]);
         }
@@ -127,18 +131,30 @@ export function outlineEdgeDistance(p: Pt, cap = Infinity): number {
   if (!rings) return Infinity;
   const ix = edgeIndex(rings);
   // inside any ring: ray cast to +x, only through the segments of p's band
-  const odd = new Uint8Array(ix.rings);
-  for (const [k, [xi, yi], [xj, yj]] of ix.bands.get(Math.floor(p[1] / BAND)) ?? [])
-    if (yi > p[1] !== yj > p[1] && p[0] < ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi) odd[k] ^= 1;
+  if (odd.length !== ix.rings) odd = new Uint8Array(ix.rings); else odd.fill(0);
+  // where the row y crosses each segment depends on y alone: callers sweep rows, so the crossings are kept per row
+  if (rowY !== p[1] || rowIx !== ix) {
+    rowY = p[1]; rowIx = ix; rowCross = [];
+    for (const [k, [xi, yi], [xj, yj]] of ix.bands.get(Math.floor(p[1] / BAND)) ?? [])
+      if (yi > p[1] !== yj > p[1]) rowCross.push(k, ((xj - xi) * (p[1] - yi)) / (yj - yi) + xi);
+  }
+  for (let i = 0; i < rowCross.length; i += 2) if (p[0] < rowCross[i + 1]) odd[rowCross[i]] ^= 1;
   if (!odd.includes(1)) return 0;
   let d = Infinity;
   if (!Number.isFinite(cap)) {
     for (const [a, b] of ix.all) d = Math.min(d, segDist(p, a, b));
     return d;
   }
+  // cells ring by ring outward; a segment whose nearest point to p lies in ring k+1 or further is at least k·CELL
+  // away, so once d ≤ k·CELL the rest cannot lower it (the same minimum as scanning every cell up to r)
   const r = Math.ceil(cap / CELL), cx = Math.floor(p[0] / CELL), cy = Math.floor(p[1] / CELL);
-  for (let x = cx - r; x <= cx + r; x++) for (let y = cy - r; y <= cy + r; y++)
-    for (const [a, b] of ix.cells.get(`${x}_${y}`) ?? []) d = Math.min(d, segDist(p, a, b));
+  for (let k = 0; k <= r; k++) {
+    for (let x = cx - k; x <= cx + k; x++) for (let y = cy - k; y <= cy + k; y += x === cx - k || x === cx + k ? 1 : 2 * k) {
+      const segs = ix.cells.get(cellKey(x, y));
+      if (segs) for (const [a, b] of segs) d = Math.min(d, segDist(p, a, b));
+    }
+    if (d <= k * CELL) break;
+  }
   return Math.min(d, cap);
 }
 

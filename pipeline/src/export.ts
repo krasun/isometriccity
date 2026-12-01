@@ -22,6 +22,7 @@
  *   data/borders.<hash>.json           OSM city borders in art-pixel space, on real terrain
  *   data/roads.<hash>.json             drivable roads for traffic (columnar, delta-coded: encodeRoads)
  *   data/trains.<hash>.json            rail lines and their tracks for the trains (exportTrains)
+ *   data/cranes.<hash>.json            the construction sites' tower cranes, turned live by the map (exportCranes)
  *   data/airport.<hash>.json           the airport's taxi network and stands (airport.ts)
  *   preview/<city>-<land|port>.<hash>.avif  the city's opening view, shown until the tiles are in
  * Content-hashed names never change, so browsers keep them for a year; world.json says which are current.
@@ -33,29 +34,38 @@
  *
  * Tile (x, y) at zoom z covers global art pixels [x·512·2^(8-z), …); z = 8 is 1:1.
  */
-import { isOneway, roadLanes, roadWidth } from "./roadspec.ts";
+import { isCarFree, isOneway, roadLanes, roadWidth } from "./roadspec.ts";
 import { createHash } from "node:crypto";
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import sharp from "sharp";
-import { AREAS, groundH, areaPolygon, insideDistance, openArea } from "./areas.ts";
+import { AREAS, groundH, areaPolygon, inside, insideDistance, openArea } from "./areas.ts";
 import { outlineEdgeDistance, outlinePixels } from "./outline.ts";
-import { CAMERA, activeRegion, axes, camera, ecefToEnu, enuHeight, enuToPixel, llhToEcef, llhToPixel } from "./camera.ts";
+import * as outlineModule from "./outline.ts";
+import { CAMERA, activeRegion, axes, camera, ecefToEnu, enuHeight, enuToLlh, enuToPixel, llhToEcef, llhToPixel } from "./camera.ts";
 import { HOSTING } from "./hosting.ts";
-import { DERIVED, RAW, WEB_CACHE, WEB_STATE, readJson } from "./paths.ts";
+import { DATA, DERIVED, RAW, WEB_CACHE, WEB_STATE, readJson } from "./paths.ts";
 import { CITIES, REGIONS } from "./places.ts";
 import { readHeights } from "./heights.ts";
 import { FILTERS, localOsm } from "./osmlocal.ts";
 import { airportNetwork } from "./airport.ts";
 import { deckHeight, isBridge } from "./bridges.ts";
 import { fetchPublishedState, stateHash } from "./webstate.ts";
+import { setSiteBlockers, sitePlan } from "../page/sites.ts";
+import { styleOf } from "./styles.ts";
 
 const TS = 512;                  // web tile size
 const SPLIT = CAMERA.tile / TS;  // web tiles per art tile edge
 const NATIVE_Z = 8;
 const MIN_Z = 2;
-/** AVIF q50 ≈ the old WebP q72 in PSNR at ~40% fewer bytes (measured on painted tiles). */
-const FORMAT = "avif", QUALITY = 50;
+/** AVIF q50 ≈ the old WebP q72 in PSNR at ~40% fewer bytes (measured on painted tiles). A region can pick its own
+ *  encoder (places.ts `avif`): effort 2 at q56 matches effort 4 at q50 in PSNR (32.7 dB) at ~8× the encode speed and
+ *  ~12% more bytes (160 Stuttgart tiles). */
+const FORMAT = "avif";
+const avif = () => REGIONS[activeRegion()].avif ?? { quality: 50, effort: 4 };
+/** the encoder settings as stamps carry them: changing them rebuilds every tile of the region. The default keeps the
+ *  stamps it was always written with ("avif50"), so regions without `avif` are not re-encoded */
+const ENC = () => { const { quality, effort } = avif(); return effort === 4 ? `${FORMAT}${quality}` : `${FORMAT}${quality}e${effort}`; };
 /** version of the zoomed-out tile build, part of its stamp ("raw": composited from raw pixels, no lossy pass in between) */
 const PYRAMID = "raw";
 const MARGIN = 16; // neighbour pixels used when building each zoomed-out tile
@@ -70,8 +80,15 @@ let shape: Array<Array<[number, number]>> | null = null;
 const BG = [14, 15, 18];
 /** the outer edge of the union of the areas: each area's sides minus the stretches inside another area (seams) */
 let unionEdges: Array<[[number, number], [number, number]]> = [];
+/** unionEdges bucketed by UCELL² cells (each segment in every cell its bbox touches) */
+const UCELL = 1024;
+let unionCells = new Map<number, Array<[[number, number], [number, number]]>>();
+/** each area outline's bbox [x0, y0, x1, y1]: a point outside it is outside the outline */
+let outlineBoxes: number[][] = [];
+const ucellKey = (x: number, y: number) => x * 1048576 + y;
 function buildUnionEdges() {
   unionEdges = [];
+  gridMemo.clear();
   const STEP = 512;
   outlines.forEach((poly, i) => {
     for (let k = 0; k < poly.length; k++) {
@@ -86,22 +103,48 @@ function buildUnionEdges() {
       }
     }
   });
+  outlineBoxes = outlines.map((o) => [Math.min(...o.map((p) => p[0])), Math.min(...o.map((p) => p[1])), Math.max(...o.map((p) => p[0])), Math.max(...o.map((p) => p[1]))]);
+  unionCells = new Map();
+  for (const s of unionEdges) {
+    const [[ax, ay], [bx, by]] = s;
+    for (let x = Math.floor(Math.min(ax, bx) / UCELL); x <= Math.floor(Math.max(ax, bx) / UCELL); x++)
+      for (let y = Math.floor(Math.min(ay, by) / UCELL); y <= Math.floor(Math.max(ay, by) / UCELL); y++) {
+        const c = ucellKey(x, y);
+        if (!unionCells.has(c)) unionCells.set(c, []);
+        unionCells.get(c)!.push(s);
+      }
+  }
 }
 const segDist = ([x, y]: [number, number], [ax, ay]: [number, number], [bx, by]: [number, number]) => {
   const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L2)) : 0;
   return Math.hypot(x - ax - t * dx, y - ay - t * dy);
 };
 const edgeDistance = (x: number, y: number) => {
-  if (!outlines.some((o) => insideDistance([x, y], o) > 0)) return 0;
+  if (!outlines.some((o, i) => { const [x0, y0, x1, y1] = outlineBoxes[i]; return x >= x0 && x <= x1 && y >= y0 && y <= y1 && inside([x, y], o) && insideDistance([x, y], o) > 0; })) return 0;
+  // every caller clamps at EDGE1: both searches can stop there. Cells ring by ring outward: a segment first met
+  // in ring k+1 lies at least k·UCELL away, so once d ≤ k·UCELL the rest can't lower it (same minimum)
   let d = Infinity;
-  for (const [a, b] of unionEdges) d = Math.min(d, segDist([x, y], a, b));
-  // every caller clamps at EDGE1: the outline search can stop there
+  const r = Math.ceil(EDGE1 / UCELL), cx = Math.floor(x / UCELL), cy = Math.floor(y / UCELL);
+  for (let k = 0; k <= r; k++) {
+    for (let i = cx - k; i <= cx + k; i++) for (let j = cy - k; j <= cy + k; j += i === cx - k || i === cx + k ? 1 : 2 * k) {
+      const segs = unionCells.get(ucellKey(i, j));
+      if (segs) for (const [a, b] of segs) d = Math.min(d, segDist([x, y], a, b));
+    }
+    if (d <= k * UCELL) break;
+  }
+  d = Math.min(d, EDGE1);
   return shape ? Math.min(d, outlineEdgeDistance([x, y], EDGE1)) : d;
 };
 
 /** Native web tile at global art px (x0, y0): edge distance on an 8 px lattice, clamped to the fade band
  *  (so its hash is the tile's whole fade), or null when the tile is fully inside. */
+const gridMemo = new Map<string, Float32Array | null>();
 function edgeGrid(x0: number, y0: number): Float32Array | null {
+  const mk = `${x0}_${y0}`;
+  if (!gridMemo.has(mk)) gridMemo.set(mk, edgeGridOf(x0, y0));
+  return gridMemo.get(mk)!;
+}
+function edgeGridOf(x0: number, y0: number): Float32Array | null {
   const corners = [[x0, y0], [x0 + TS, y0], [x0, y0 + TS], [x0 + TS, y0 + TS]];
   if (Math.min(...corners.map(([x, y]) => edgeDistance(x, y))) >= EDGE1) return null;
   const n = TS / GRID + 1, grid = new Float32Array(n * n);
@@ -114,6 +157,34 @@ function edgeGrid(x0: number, y0: number): Float32Array | null {
   return inside ? null : grid;
 }
 const GRID = 8;
+/** Each native tile's edge tag ("" fully inside, else its grid's hash) as stamps use it, kept between exports in
+ *  data/cache/: the grids depend only on the geometry and the code in the key, and recomputing ~25 M lattice
+ *  distances was most of an export with few changes. The grid itself is computed only for a tile being encoded. */
+let tagCache: { key: string; tags: Record<string, string> } | null = null, tagsDirty = false;
+const tagFile = () => join(DATA, "cache", `edges-${activeRegion()}.json`);
+function edgeTag(x0: number, y0: number): string {
+  if (!tagCache) {
+    const code = [edgeGridOf, edgeDistance, buildUnionEdges, inside, insideDistance, ...Object.values(outlineModule)].map(String).join("\n");
+    const key = hash(JSON.stringify([outlines, shape, EDGE0, EDGE1, GRID, TS]) + code + readFileSync(new URL("./outline.ts", import.meta.url), "utf8"));
+    const old = existsSync(tagFile()) ? readJson(tagFile()) : null;
+    tagCache = old?.key === key ? old : { key, tags: {} };
+  }
+  const k = `${x0}_${y0}`;
+  let t = tagCache!.tags[k];
+  if (t === undefined) {
+    const g = edgeGrid(x0, y0);
+    t = tagCache!.tags[k] = g ? hash(Buffer.from(g.buffer)) : "";
+    tagsDirty = true;
+  }
+  return t;
+}
+function saveEdgeTags() {
+  if (!tagCache || !tagsDirty) return;
+  mkdirSync(join(DATA, "cache"), { recursive: true });
+  writeFileSync(`${tagFile()}.tmp`, JSON.stringify(tagCache));
+  renameSync(`${tagFile()}.tmp`, tagFile());
+  tagsDirty = false;
+}
 /** fade alpha from an edge grid, bilinear between lattice points */
 function edgeAlpha(grid: Float32Array): Buffer {
   const a = Buffer.alloc(TS * TS), n = TS / GRID + 1;
@@ -244,13 +315,40 @@ async function pool(jobs: Array<() => Promise<void>>) {
  * child tiles it is built from) and is encoded only when the stamp changed. Finished tiles go into the
  * state as they are written, and the state is checkpointed, so a stopped export picks up where it was.
  */
+/** AVIF of a TS² RGB tile. A tile of one colour (the faded-out margin, ~8% of a region) is encoded once per colour:
+ *  the encoder is deterministic, so the same pixels give the same bytes. */
+const uniform = new Map<string, Promise<Buffer>>();
+function encode(rgb: Buffer): Promise<Buffer> {
+  const run = () => sharp(rgb, { raw: { width: TS, height: TS, channels: 3 } }).avif(avif()).toBuffer();
+  const r = rgb[0], g = rgb[1], b = rgb[2];
+  for (let p = 3; p < rgb.length; p += 3) if (rgb[p] !== r || rgb[p + 1] !== g || rgb[p + 2] !== b) return run();
+  const k = `${r},${g},${b}`;
+  if (!uniform.has(k)) uniform.set(k, run());
+  return uniform.get(k)!;
+}
+/** One SPLIT² quadrant of a render/paint PNG as RGB. The file is decoded once for all its quadrants (their jobs run
+ *  next to each other: a few recent files are kept), not once per quadrant. */
+const wholes = new Map<string, Promise<{ data: Buffer; info: { channels: number; width: number; height: number } }>>();
+async function quadrant(file: string, i: number, j: number): Promise<Buffer> {
+  if (!wholes.has(file)) {
+    wholes.set(file, sharp(file).removeAlpha().raw().toBuffer({ resolveWithObject: true }));
+    if (wholes.size > 16) wholes.delete(wholes.keys().next().value!);
+  }
+  const { data, info } = await wholes.get(file)!;
+  if (info.channels !== 3 || info.width !== SPLIT * TS || info.height !== SPLIT * TS) // not a plain RGB(A) tile: as before
+    return sharp(file).extract({ left: i * TS, top: j * TS, width: TS, height: TS }).removeAlpha().raw().toBuffer();
+  const out = Buffer.alloc(TS * TS * 3), W = info.width;
+  for (let r = 0; r < TS; r++) data.copy(out, r * TS * 3, ((j * TS + r) * W + i * TS) * 3, ((j * TS + r) * W + i * TS + TS) * 3);
+  return out;
+}
+
 async function exportLayer(layer: string, sources: Map<Key, string>) {
   index[layer] = {};
   const root = join(OUT, "tiles", layer);
   const st = (state.layers[layer] ??= { sources: {}, hashes: {} });
   const produced = new Set<string>(); // "z/x_y" of every tile of this export
-  const save = async (img: ReturnType<typeof sharp>, z: number, x: number, y: number, stamp: string) => {
-    const buf = await img.avif({ quality: QUALITY, effort: 4 }).toBuffer();
+  const save = async (rgb: Buffer, z: number, x: number, y: number, stamp: string) => {
+    const buf = await encode(rgb);
     const id = `${z}/${x}_${y}`, file = join(root, `${z}`, `${x}`, `${y}.${FORMAT}`);
     st.hashes[id] = hash(buf);
     st.sources[id] = stamp;
@@ -275,7 +373,7 @@ async function exportLayer(layer: string, sources: Map<Key, string>) {
     if (!legacy || !old || !st.hashes[id] || !existsSync(file)) return false;
     // the old stamp: <absolute source path>@<mtime>@edge…d[@deck style]@<format><quality>; the path is
     // compared below data/derived/, so a moved checkout still matches
-    const rest = `@${statSync(file).mtimeMs}@edge${EDGE0}-${EDGE1}d${painted ? `@${DECK_STYLE}` : ""}@${FORMAT}${QUALITY}`;
+    const rest = `@${statSync(file).mtimeMs}@edge${EDGE0}-${EDGE1}d${painted ? `@${DECK_STYLE}` : ""}@${FORMAT}50`; // the quality those stamps were made with
     return old.endsWith(`/data/derived/${relative(DERIVED, file)}${rest}`);
   };
   const legacyParent = (id: string, near: Array<[number, number]>, z: number) =>
@@ -333,8 +431,8 @@ async function exportLayer(layer: string, sources: Map<Key, string>) {
     for (let j = 0; j < SPLIT; j++)
       for (let i = 0; i < SPLIT; i++) {
         const x = tx * SPLIT + i, y = ty * SPLIT + j, id = `${NATIVE_Z}/${x}_${y}`;
-        const grid = edgeGrid(x * TS, y * TS);
-        const stamp = `${src}@${grid ? `e${hash(Buffer.from(grid.buffer))}` : "in"}@edge${EDGE0}-${EDGE1}${painted ? `@${DECK_STYLE}` : ""}@${FORMAT}${QUALITY}`;
+        const tag = edgeTag(x * TS, y * TS);
+        const stamp = `${src}@${tag ? `e${tag}` : "in"}@edge${EDGE0}-${EDGE1}${painted ? `@${DECK_STYLE}` : ""}@${ENC()}`;
         level.add(key(x, y));
         produced.add(id);
         if (SCOPE && st.hashes[id] && !SCOPE.some(([a, b, c, d]) => x * TS < c + SCOPE_MARGIN && (x + 1) * TS > a - SCOPE_MARGIN && y * TS < d + SCOPE_MARGIN && (y + 1) * TS > b - SCOPE_MARGIN)) continue;
@@ -342,22 +440,26 @@ async function exportLayer(layer: string, sources: Map<Key, string>) {
         if (legacyNative(id, key(x, y), file, painted)) { st.sources[id] = stamp; continue; }
         if (reuse(id, NATIVE_Z, x, y, stamp)) continue;
         jobs.push(async () => {
-          let img = sharp(file).extract({ left: i * TS, top: j * TS, width: TS, height: TS });
+          const grid = tag ? edgeGrid(x * TS, y * TS) : null;
           const svg = painted ? deckSvg(x * TS, y * TS) : null;
-          if (svg) img = sharp(await img.png().toBuffer()).composite([{ input: svg }]);
-          const rgb = await img.removeAlpha().raw().toBuffer();
+          let rgb: Buffer;
+          if (svg) {
+            const img = sharp(file).extract({ left: i * TS, top: j * TS, width: TS, height: TS });
+            rgb = await sharp(await img.png().toBuffer()).composite([{ input: svg }]).removeAlpha().raw().toBuffer();
+          } else rgb = await quadrant(file, i, j);
           // fade baked toward the page background: opaque tiles, so no seams where tiles meet
           if (grid) {
             const alpha = edgeAlpha(grid);
             for (let p = 0; p < TS * TS; p++) for (let c = 0; c < 3; c++)
               rgb[p * 3 + c] = Math.round(BG[c] + (rgb[p * 3 + c] - BG[c]) * (alpha[p] / 255));
           }
-          await save(sharp(rgb, { raw: { width: TS, height: TS, channels: 3 } }), NATIVE_Z, x, y, stamp);
+          await save(rgb, NATIVE_Z, x, y, stamp);
         });
       }
   }
   console.log(`  ${layer} z${NATIVE_Z}: ${level.size} tiles, ${jobs.length} to encode${legacy ? " (old stamps converted)" : ""}`);
   await pool(jobs);
+  lap(`${layer} z${NATIVE_Z}`);
   const keep = (z: number, keys: Iterable<Key>) => Object.fromEntries([...keys].map((k) => [k, st.hashes[`${z}/${k}`]]));
   index[layer][NATIVE_Z] = keep(NATIVE_Z, level);
   let built = 0;
@@ -390,7 +492,9 @@ async function exportLayer(layer: string, sources: Map<Key, string>) {
             child.copy(merged, ((Math.max(0, top) + r) * S + Math.max(0, left)) * 3, ((ct + r) * TS + cl) * 3, ((ct + r) * TS + cl + width) * 3);
         }
         const half = await sharp(merged, { raw: { width: S, height: S, channels: 3 } }).resize(S / 2, S / 2, { kernel: "lanczos3" }).raw().toBuffer();
-        await save(sharp(half, { raw: { width: S / 2, height: S / 2, channels: 3 } }).extract({ left: MARGIN / 2, top: MARGIN / 2, width: TS, height: TS }), z, px, py, stamp);
+        const tile = Buffer.alloc(TS * TS * 3), H = S / 2;
+        for (let r = 0; r < TS; r++) half.copy(tile, r * TS * 3, ((MARGIN / 2 + r) * H + MARGIN / 2) * 3, ((MARGIN / 2 + r) * H + MARGIN / 2 + TS) * 3);
+        await save(tile, z, px, py, stamp);
       });
     }
     built += jobs.length;
@@ -417,16 +521,19 @@ async function exportForeground(renders: Map<Key, string>, layer = "fg", minZ = 
   const root = join(OUT, "tiles", layer), st = (state.layers[layer] ??= { sources: {}, hashes: {} }), produced = new Set<string>();
   index[layer] = {};
   const maskOf = (file: string) => file.replace(/\/render\/([^/]+)$/, "/fg/$1");
-  const srcs = [...renders].filter(([, f]) => existsSync(maskOf(f)));
+  const srcs = [...renders].filter(([, f]) => f !== REMOTE && existsSync(maskOf(f)));
+  // --partial: render tiles not on this machine keep their published fg tiles; a level out that mixes them with
+  // local ones is rebuilt from their published z(NATIVE_Z - 1) tile
+  const remote = new Set([...renders].filter(([, f]) => f === REMOTE).map(([k]) => k));
   const A = CAMERA.tile, stampOf = new Map<Key, string>();
   for (const [k, f] of srcs) {
     const [tx, ty] = parse(k), grids: string[] = [];
     for (let j = 0; j < SPLIT; j++) for (let i = 0; i < SPLIT; i++) {
-      const g = edgeGrid((tx * SPLIT + i) * TS, (ty * SPLIT + j) * TS);
-      grids.push(g ? hash(Buffer.from(g.buffer)) : "in");
+      grids.push(edgeTag((tx * SPLIT + i) * TS, (ty * SPLIT + j) * TS) || "in");
     }
-    stampOf.set(k, hash(`fg1:${sourceHash(f)}:${sourceHash(maskOf(f))}:${grids.join(",")}@${FORMAT}${QUALITY}`));
+    stampOf.set(k, hash(`fg1:${sourceHash(f)}:${sourceHash(maskOf(f))}:${grids.join(",")}@${ENC()}`));
   }
+  const pubHash = (z: number, x: number, y: number) => st.hashes[`${z}/${x}_${y}`];
   // a render tile as RGBA, its alpha the mask faded at the map's edge (a few kept: the levels out reuse them)
   const cache = new Map<Key, Promise<Buffer>>();
   const source = (k: Key) => {
@@ -434,6 +541,10 @@ async function exportForeground(renders: Map<Key, string>, layer = "fg", minZ = 
     if (b) { cache.delete(k); cache.set(k, b); return b; }
     b = (async () => {
       const f = renders.get(k)!, [tx, ty] = parse(k);
+      if (f === REMOTE) { // its published tile one level out, back at the render's size (only shrunk further from here)
+        if (!pubHash(NATIVE_Z - 1, tx, ty)) return Buffer.alloc(A * A * 4); // nothing tall there
+        return sharp(await readTile(layer, NATIVE_Z - 1, tx, ty)).ensureAlpha().resize(A, A, { kernel: "lanczos3" }).raw().toBuffer();
+      }
       const rgb = await sharp(f).removeAlpha().raw().toBuffer(), mask = await sharp(maskOf(f)).extractChannel(0).raw().toBuffer();
       const out = Buffer.alloc(A * A * 4);
       for (let p = 0; p < A * A; p++) { out[p * 4] = rgb[p * 3]; out[p * 4 + 1] = rgb[p * 3 + 1]; out[p * 4 + 2] = rgb[p * 3 + 2]; out[p * 4 + 3] = mask[p]; }
@@ -458,7 +569,7 @@ async function exportForeground(renders: Map<Key, string>, layer = "fg", minZ = 
     const rgba = await make();
     st.sources[id] = stamp;
     if (empty(rgba)) { delete st.hashes[id]; checkpoint(); return; }
-    const buf = await sharp(rgba, { raw: { width: TS, height: TS, channels: 4 } }).avif({ quality: QUALITY, effort: 4 }).toBuffer();
+    const buf = await sharp(rgba, { raw: { width: TS, height: TS, channels: 4 } }).avif(avif()).toBuffer();
     mkdirSync(join(root, `${z}`, `${x}`), { recursive: true });
     writeFileSync(join(root, `${z}`, `${x}`, `${y}.${FORMAT}`), buf);
     st.hashes[id] = hash(buf);
@@ -468,6 +579,18 @@ async function exportForeground(renders: Map<Key, string>, layer = "fg", minZ = 
   };
   const raw = (b: Buffer, size: number) => sharp(b, { raw: { width: size, height: size, channels: 4 } });
   const jobs: Array<() => Promise<void>> = [];
+  /** a published tile kept as it is (--partial) */
+  const keepPublished = (z: number, x: number, y: number) => {
+    const id = `${z}/${x}_${y}`;
+    if (!(id in st.sources)) return;
+    produced.add(id);
+    if (st.hashes[id]) (index[layer][z] ??= {})[key(x, y)] = st.hashes[id];
+  };
+  for (const k of remote) {
+    const [tx, ty] = parse(k);
+    for (let j = 0; j < SPLIT; j++) for (let i = 0; i < SPLIT; i++) keepPublished(NATIVE_Z, tx * SPLIT + i, ty * SPLIT + j);
+    keepPublished(NATIVE_Z - 1, tx, ty);
+  }
   // native zoom: each render tile split in four; one level out: the render tile halved
   for (const [k] of srcs) {
     const [tx, ty] = parse(k), stamp = stampOf.get(k)!;
@@ -479,9 +602,12 @@ async function exportForeground(renders: Map<Key, string>, layer = "fg", minZ = 
   // further out: n × n render tiles shrunk into one
   for (let z = NATIVE_Z - 2; z >= minZ; z--) {
     const n = 2 ** (NATIVE_Z - 1 - z), parents = new Map<Key, Key[]>();
-    for (const [k] of srcs) { const [tx, ty] = parse(k), p = key(Math.floor(tx / n), Math.floor(ty / n)); (parents.get(p) ?? parents.set(p, []).get(p)!).push(k); }
+    const remoteKids = [...remote].filter((k) => { const [tx, ty] = parse(k); return `${NATIVE_Z - 1}/${tx}_${ty}` in st.sources; });
+    for (const k of [...srcs.map(([k]) => k), ...remoteKids]) { const [tx, ty] = parse(k), p = key(Math.floor(tx / n), Math.floor(ty / n)); (parents.get(p) ?? parents.set(p, []).get(p)!).push(k); }
     for (const [p, kids] of parents) {
-      const [px, py] = parse(p), stamp = hash(kids.map((k) => `${k}:${stampOf.get(k)}`).sort().join(","));
+      const [px, py] = parse(p);
+      if (kids.every((k) => remote.has(k))) { keepPublished(z, px, py); continue; }
+      const stamp = hash(kids.map((k) => { const [tx, ty] = parse(k); return `${k}:${remote.has(k) ? `pub:${pubHash(NATIVE_Z - 1, tx, ty) ?? "-"}` : stampOf.get(k)}`; }).sort().join(","));
       jobs.push(() => put(z, px, py, stamp, async () => {
         // far out (a mine's levels go to z3): each render tile shrunk first, the n × n canvas would be too big
         const C = n > 4 ? TS / n : A, S = C * n, big = Buffer.alloc(S * S * 4);
@@ -543,10 +669,12 @@ async function exportSearch(areas: string[], heights: Heights, [bx0, by0, bx1, b
   if (extract) {
     const boxes = areas.map((a) => AREAS[a].bbox);
     const bbox = [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])), Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))];
-    const cache = join(RAW, `search-${activeRegion()}.json`);
-    if (!existsSync(cache)) writeFileSync(cache, JSON.stringify(await localOsm(extract, bbox, FILTERS.search)));
+    // cached for the areas' joint bbox: an export over more areas reads the extract again
+    const cache = join(RAW, `search-${activeRegion()}.json`), key = bbox.join(",");
+    let places = existsSync(cache) ? readJson(cache) : null;
+    if (places?.bbox !== key) writeFileSync(cache, JSON.stringify(places = { bbox: key, ...(await localOsm(extract, bbox, FILTERS.search)) }));
     const seen = new Set<string>();
-    for (const el of readJson(cache).elements as Array<{ type: string; lat?: number; lon?: number; tags: Record<string, string>; geometry?: Array<{ lat: number; lon: number }>; members?: Array<{ geometry?: Array<{ lat: number; lon: number }> }> }>) {
+    for (const el of places.elements as Array<{ type: string; lat?: number; lon?: number; tags: Record<string, string>; geometry?: Array<{ lat: number; lon: number }>; members?: Array<{ geometry?: Array<{ lat: number; lon: number }> }> }>) {
       const g = el.type === "node" ? [{ lat: el.lat!, lon: el.lon! }] : el.geometry ?? (el.members ?? []).flatMap((m) => m.geometry ?? []);
       if (!g.length) continue;
       const lat = g.reduce((s, q) => s + q.lat, 0) / g.length, lon = g.reduce((s, q) => s + q.lon, 0) / g.length;
@@ -572,6 +700,7 @@ async function exportHeights(renders: Map<Key, string>) {
   const layer = "height", st = (state.layers[layer] ??= { sources: {}, hashes: {} }), produced = new Set<string>();
   let encoded = 0;
   await pool([...renders].map(([k, f]) => async () => {
+    if (f === REMOTE) { if (st.hashes[k]) produced.add(k); return; } // --partial: stays as published
     const file = f.replace(/\/render\/([^/]+)$/, "/height/$1");
     if (!existsSync(file)) return;
     const stamp = `h1:${sourceHash(file)}`;
@@ -626,6 +755,7 @@ function checkpoint(force = false) {
   if (!force && Date.now() - lastCheckpoint < 30_000) return;
   lastCheckpoint = Date.now();
   mkdirSync(WEB_CACHE, { recursive: true });
+  saveEdgeTags();
   writeFileSync(`${pendingFile()}.tmp`, JSON.stringify(state));
   renameSync(`${pendingFile()}.tmp`, pendingFile());
 }
@@ -690,26 +820,108 @@ async function exportAirport(heights: Heights) {
   console.log(`  airport: ${net.n.length / 3} nodes, ${net.w.length} ways, ${net.s.length} stands`);
 }
 
+/**
+ * The tower cranes of the construction sites (page/sites.ts plans them; preset constructionSites), for the live
+ * layer (web cranes.ts): the tiles draw only the mast and ballast, the slewing top turns on the map. Each crane
+ * comes from the area its tile comes from (the deepest inside, as the tiles), so its mast and its top agree.
+ *   [e, n, u, a, h, jib, counter] per crane: base (ENU, m, on the rendered ground), heading of the jib at rest
+ *   (rad), mast height, jib and counter-jib length (m); rounded to 0.1
+ */
+async function exportCranes(areas: string[], heights: Heights) {
+  const R = REGIONS[activeRegion()];
+  if (R.look !== "styled" || !styleOf(R.style).constructionSites) return;
+  const missing = areas.filter((a) => !existsSync(join(DERIVED, a, "ground", "features.json")));
+  if (missing.length) { if (!PARTIAL) console.log(`  cranes: no ground/features.json for ${missing.join(", ")}`); if (PARTIAL) return; }
+  const out: number[][] = [];
+  // no crane on painted ground (paint/ tiles, landmark cutouts): where the tile the map shows differs from the render
+  // round the crane's foot, the site under it is a painting
+  const tiles = new Map<string, Promise<Buffer | null>>(), raw = (f: string) => {
+    if (!tiles.has(f)) tiles.set(f, existsSync(f) ? sharp(f).removeAlpha().raw().toBuffer() : Promise.resolve(null));
+    return tiles.get(f)!;
+  };
+  const onPainting = async (x: number, y: number) => {
+    const T = CAMERA.tile, tx = Math.floor(x / T), ty = Math.floor(y / T), lx = Math.floor(x - tx * T), ly = Math.floor(y - ty * T);
+    for (const b of areas) for (const layer of ["cutout", "paint"]) {
+      const shown = await raw(join(DERIVED, b, layer, `${tx}_${ty}.png`)), render = shown && await raw(join(DERIVED, b, "render", `${tx}_${ty}.png`));
+      if (!shown || !render) continue;
+      let d = 0, n = 0;
+      for (let v = Math.max(0, ly - 4); v <= Math.min(T - 1, ly + 4); v++) for (let u = Math.max(0, lx - 4); u <= Math.min(T - 1, lx + 4); u++)
+        for (let c = 0; c < 3; c++) { const k = (v * T + u) * 3 + c; d += Math.abs(shown[k] - render[k]); n++; }
+      if (d / n > 12) return true;
+    }
+    return false;
+  };
+  let painted = 0, off = 0;
+  for (const a of areas) {
+    const f = join(DERIVED, a, "ground", "features.json");
+    if (!existsSync(f)) continue;
+    const features = readJson(f);
+    setSiteBlockers(features);
+    for (const site of features.filter((x: { k: string }) => x.k === "construction"))
+      for (const c of sitePlan(site).cranes) {
+        const [lat, lon] = enuToLlh([c.x, c.y, 0]), g = await onGround(heights, lat, lon);
+        const tx = Math.floor(g.x / CAMERA.tile), ty = Math.floor(g.y / CAMERA.tile), at: [number, number] = [(tx + 0.5) * CAMERA.tile, (ty + 0.5) * CAMERA.tile];
+        const mine = insideDistance(at, outlines[areas.indexOf(a)]);
+        if (areas.some((b, i) => b !== a && existsSync(join(DERIVED, b, "render", `${tx}_${ty}.png`)) && insideDistance(at, outlines[i]) > mine)) continue;
+        // the area's features reach past the map: no crane where no tile is rendered (outside the region's outline)
+        // or where the edge has faded the map more than half away
+        if (!existsSync(join(DERIVED, a, "render", `${tx}_${ty}.png`)) || edgeDistance(g.x, g.y) < (EDGE0 + EDGE1) / 2) { off++; continue; }
+        if (await onPainting(g.x, g.y)) { painted++; continue; }
+        const [e, n, u] = ecefToEnu(llhToEcef(lat, lon, g.h));
+        out.push([e, n, u, c.a, c.h, c.jib, c.counter].map((v) => Math.round(v * 10) / 10));
+      }
+  }
+  writeData("cranes", JSON.stringify(out));
+  const left = [painted && `${painted} on painted ground`, off && `${off} off the map`].filter(Boolean);
+  console.log(`  cranes: ${out.length}${left.length ? ` (left out: ${left.join(", ")})` : ""}`);
+}
+
+/** a boundary relation's outer rings on the terrain, in art pixels [y, x] */
+async function relationRings(heights: Heights, el: any) {
+  const ways: Array<Array<[number, number]>> = el.members
+    .filter((m: any) => m.type === "way" && m.role === "outer" && m.geometry)
+    .map((m: any) => m.geometry.map((p: any) => [p.lat, p.lon]));
+  const out = [];
+  for (const ring of stitch(ways)) {
+    const pts: Array<[number, number]> = [];
+    for (const [lat, lon] of ring) {
+      const { x, y } = await onGround(heights, lat, lon);
+      pts.push([Math.round(y * 10) / 10, Math.round(x * 10) / 10]);
+    }
+    out.push(pts);
+  }
+  return out;
+}
+
 async function exportBorders(heights: Heights) {
   const raw = readJson(join(RAW, "boundaries", `${activeRegion()}.json`));
   const feats = [];
   for (const el of raw.elements) {
-    const ways: Array<Array<[number, number]>> = el.members
-      .filter((m: any) => m.type === "way" && m.role === "outer" && m.geometry)
-      .map((m: any) => m.geometry.map((p: any) => [p.lat, p.lon]));
-    const out = [];
-    for (const ring of stitch(ways)) {
-      const pts: Array<[number, number]> = [];
-      for (const [lat, lon] of ring) {
-        const { x, y } = await onGround(heights, lat, lon);
-        pts.push([Math.round(y * 10) / 10, Math.round(x * 10) / 10]);
-      }
-      out.push(pts);
-    }
+    const out = await relationRings(heights, el);
     feats.push({ id: el.id, name: el.tags.name, name_en: el.tags["name:en"], rings: out, label: labelPoint(out) });
   }
   writeData("borders", JSON.stringify(feats));
   console.log(`  borders: ${feats.length} cities`);
+}
+
+/** place names (region.labels): districts at their OSM label node ("d"), sights ("s"); [kind, name, y, x] in art
+ *  pixels, only where the map is (not in its faded edge) */
+async function exportLabels(heights: Heights) {
+  const spec = REGIONS[activeRegion()].labels;
+  if (!spec) return;
+  const out: Array<[string, string, number, number]> = [], off: string[] = [];
+  const put = (k: string, name: string, [y, x]: [number, number]) => { if (edgeDistance(x, y) > EDGE0) out.push([k, name, Math.round(y), Math.round(x)]); else off.push(name); };
+  const file = join(RAW, "boundaries", `${activeRegion()}-districts.json`);
+  if (spec.districts && !existsSync(file)) console.warn(`  labels: no ${file} (npm -w pipeline run boundaries -- ${activeRegion()})`);
+  // where the mappers put the name (the relation's label node, else its admin centre), else the widest point
+  if (spec.districts && existsSync(file)) for (const el of readJson(file).elements) {
+    const node = el.members.find((m: any) => m.type === "node" && m.role === "label") ?? el.members.find((m: any) => m.type === "node" && m.role === "admin_centre");
+    const at = node?.lat !== undefined ? await onGround(heights, node.lat, node.lon) : null;
+    put("d", el.tags.name, at ? [at.y, at.x] : labelPoint(await relationRings(heights, el)));
+  }
+  for (const [name, lat, lon] of spec.sights ?? []) { const { x, y } = await onGround(heights, lat, lon); put("s", name, [y, x]); }
+  writeData("labels", JSON.stringify(out));
+  console.log(`  labels: ${out.filter((l) => l[0] === "d").length} districts, ${out.filter((l) => l[0] === "s").length} sights${off.length ? ` (off the map: ${off.join(", ")})` : ""}`);
 }
 
 /**
@@ -780,15 +992,16 @@ const latLonEnu = (lat: number, lon: number): [number, number] => { const e = ec
 
 /**
  * Painted-over ground (cutout.ts `key` masks, e.g. the Wasen fairground): the OSM service roads under it are gone in
- * the painting, so traffic must not drive there. Returns a test: is this map pixel inside any key mask?
+ * the painting, so traffic must not drive there. Returns a test: is this map pixel inside any key mask? `only` picks
+ * the keys (trains: those with `hideTrains`, a station roof painted over its tracks).
  */
-async function keyMasks(areas: string[]) {
+async function keyMasks(areas: string[], only: (key: any) => boolean = () => true) {
   const masks: Array<{ x: number; y: number; sx: number; sy: number; mw: number; mh: number; a: Buffer }> = [];
   for (const area of areas) {
     const f = join(DERIVED, area, "cutouts.json");
     if (!existsSync(f)) continue;
     for (const c of readJson(f)) {
-      if (!c.key) continue;
+      if (!c.key || !only(c.key)) continue;
       const [x, y, w, h] = c.key.frame, { data, info } = await sharp(join(DERIVED, area, c.key.mask)).extractChannel(0).raw().toBuffer({ resolveWithObject: true });
       masks.push({ x, y, sx: info.width / w, sy: info.height / h, mw: info.width, mh: info.height, a: data });
     }
@@ -820,7 +1033,7 @@ async function exportRoads(areas: string[], heights: Heights) {
     for (const el of els) el.nodes.forEach((n: number, i: number) => use.set(n, (use.get(n) ?? 0) + (i === 0 || i === el.nodes.length - 1 ? 2 : 1)));
     for (const el of els) {
       const t = el.tags ?? {};
-      const cls = CLS[String(t.highway).replace("_link", "")] ?? 5;
+      const cls = isCarFree(t) ? 6 : CLS[String(t.highway).replace("_link", "")] ?? 5;
       const width = roadWidth(t);
       // bridges: on the deck the render builds (bridges.ts), from the whole way's ends, by arc length
       const line: Array<[number, number]> = el.geometry.map((p: any) => { const e = ecefToEnu(llhToEcef(p.lat, p.lon, 0)); return [e[0], e[1]]; });
@@ -999,6 +1212,7 @@ async function exportTrains(areas: string[], heights: Heights) {
   // sample every track a chosen line runs on, once
   const index = new Map<number, number>(), tracks: number[][] = [];
   let hidden = 0, total = 0;
+  const roofed = await keyMasks(areas, (k) => k.hideTrains); // painted station roofs: trains run under them
   for (const c of chosen) for (const id of c.run.ids) {
     if (index.has(id)) continue;
     const w = ways.get(id), t = w.tags ?? {}, line = lineOf(w);
@@ -1013,7 +1227,7 @@ async function exportTrains(areas: string[], heights: Heights) {
         const [e0, n0] = latLonEnu(lat, lon), ground = terrainU(e0, n0);
         const ud = deck ? deck.at(cum + d * f, e0, n0) : ground;
         const p = await placePoint(heights, lat, lon, ud !== null && Number.isFinite(ud) ? ud : null);
-        const vis = tunnel || edgeDistance(p.x, p.y) < (EDGE0 + EDGE1) / 2 ? 0 : p.vis;
+        const vis = tunnel || edgeDistance(p.x, p.y) < (EDGE0 + EDGE1) / 2 || roofed(p.x, p.y) ? 0 : p.vis;
         total++; hidden += 1 - vis;
         samples.push(Math.round(p.e[0] * 10) / 10, Math.round(p.e[1] * 10) / 10, Math.round(p.e[2] * 10) / 10, vis);
       }
@@ -1242,6 +1456,9 @@ async function exportPreviews() {
 }
 
 let OUT = ""; // data/web/regions/<region>
+/** Stage timings: each stage's seconds, printed as the export goes (where the time goes on a whole region). */
+let lapAt = Date.now();
+const lap = (stage: string) => { console.log(`  [${((Date.now() - lapAt) / 1000).toFixed(1)} s ${stage}]`); lapAt = Date.now(); };
 
 async function main() {
   const names = process.argv.slice(2).filter((a) => !a.startsWith("--"));
@@ -1255,6 +1472,7 @@ async function main() {
   }
   const regions = new Set(asked.map((a) => openArea(a).region));
   // a mine's levels are layers of their own, never part of the map; exported whenever they are rendered
+  // (--partial without them keeps the published mine: its levels and mine.json stay in the state)
   const areas = asked.filter((a) => !AREAS[a]?.mine);
   const mineLevels = Object.keys(AREAS).filter((a) => AREAS[a].mine && AREAS[a].region === [...regions][0] && existsSync(join(DERIVED, a, "render")) && existsSync(join(DERIVED, a, "mine.json")));
   if (regions.size !== 1) throw new Error(`export one region at a time (got ${[...regions].join(", ")})`);
@@ -1331,21 +1549,33 @@ async function main() {
     console.log(`  --partial: ${here.photo} renders and ${here.art} paintings here, the rest (${photo.size - here.photo} rendered, ${art.size - here.art} painted tiles) as published`);
   }
   const heights = new Heights(areas.map((a) => join(DERIVED, a, "height")));
+  lap("setup");
   await exportRoads(areas, heights); // first: the bridge decks are drawn into the painted tiles
+  lap("roads");
   await exportTrains(areas, heights);
+  lap("trains");
+  await exportCranes(areas, heights);
+  lap("cranes");
   if (!process.argv.includes("--data-only")) {
     await exportLayer("map", new Map([...mapOnly, ...photo, ...real, ...art, ...cut])); // the realistic view over the render; painted wins; cutouts win over both: cutout.ts lays them on the painted tile where there is one
+    lap("map layer");
     await exportLayer("photo", photo);
+    lap("photo layer");
     if (REGIONS[activeRegion()].life?.foreground) await exportForeground(photo);
     if (mineLevels.length) await exportMine(mineLevels);
     if (REGIONS[activeRegion()].effects?.fly) await exportHeights(photo);
     for (const layer of Object.keys(index)) writeData(`tiles-${layer}`, JSON.stringify(index[layer]));
   }
+  lap("other layers");
   await exportBorders(heights);
+  await exportLabels(heights);
+  lap("borders");
   const effects = REGIONS[activeRegion()].effects ?? {};
   if (effects.search) await exportSearch(areas, heights, [x0, y0, x1, y1]);
   await exportAirport(heights);
+  lap("search, airport");
   const previews = await exportPreviews();
+  lap("previews");
   // OpenSeadragon wants non-negative tile indices at every level: origin aligned to a min-zoom tile
   const block = TS * 2 ** (NATIVE_Z - MIN_Z);
   const ox = Math.floor(x0 / block) * block, oy = Math.floor(y0 / block) * block;
@@ -1360,7 +1590,7 @@ async function main() {
     airport: REGIONS[activeRegion()].airport ?? null, areas: areas.map((a) => ({ id: a, title: AREAS[a]?.title })),
     layers: { photo: photo.size, art: art.size }, attributions: [...attributions],
     format: FORMAT,
-    files: { "tiles-map": dataFile("tiles-map"), "tiles-photo": dataFile("tiles-photo"), "tiles-fg": dataFile("tiles-fg"), borders: dataFile("borders"), roads: dataFile("roads"), trains: dataFile("trains"), airport: dataFile("airport"), ...(mineLevels.length ? { mine: dataFile("mine") } : {}), ...(REGIONS[activeRegion()].effects?.fly ? { "tiles-height": dataFile("tiles-height") } : {}), ...(effects.search ? { search: dataFile("search") } : {}) },
+    files: { "tiles-map": dataFile("tiles-map"), "tiles-photo": dataFile("tiles-photo"), "tiles-fg": dataFile("tiles-fg"), borders: dataFile("borders"), labels: dataFile("labels"), roads: dataFile("roads"), trains: dataFile("trains"), cranes: dataFile("cranes"), airport: dataFile("airport"), ...(mineLevels.length || (PARTIAL && dataFile("mine")) ? { mine: dataFile("mine") } : {}), ...(REGIONS[activeRegion()].effects?.fly ? { "tiles-height": dataFile("tiles-height") } : {}), ...(effects.search ? { search: dataFile("search") } : {}) },
     previews,
   }, null, 2);
   if (state.data["world.json"] !== hash(world)) {
@@ -1371,6 +1601,7 @@ async function main() {
   console.log(`  world.json: ${photo.size} rendered, ${art.size} painted tiles`);
   checkpoint(true);
   const files = existsSync(OUT) ? readdirSync(OUT, { recursive: true }).filter((f) => String(f).match(/\.(avif|webp|json)$/)).length : 0;
+  saveEdgeTags();
   console.log(files ? `  ${files} files ready in ${OUT}\n  preview: npm run dev · publish: npm run publish -- ${activeRegion()}` : "  nothing changed");
 }
 

@@ -1,0 +1,15 @@
+---
+/** The top bar of the home, resources and author pages: the site's name, then the links (the current section marked). */
+const path = Astro.url.pathname;
+const links = [
+  { href: "/blog", text: "Resources" },
+  { href: "/authors", text: "Authors" },
+  { href: "https://github.com/krasun/isometricworld", text: "Source" },
+];
+---
+<header class="bar">
+	<nav>
+		<a class="name" href="/">IsometricCity.com</a>
+		{links.map((l) => <a href={l.href} aria-current={path.startsWith(l.href) ? "page" : undefined}>{l.text}</a>)}
+	</nav>
+</header>

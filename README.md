@@ -2,32 +2,44 @@
 
 Isometric maps of real cities, built from open data. Everything is TypeScript.
 
-[![Tel Aviv-Yafo](video/tel-aviv-yafo.gif)](https://isometricworld.dmytrokrasun.com/tel-aviv-yafo)
+Live at **[IsometricCity.com](https://isometriccity.com/)**.
 
-First city: **[Tel Aviv-Yafo](https://isometricworld.dmytrokrasun.com/tel-aviv-yafo)** (`/tel-aviv-yafo` on the dev server), from Jaffa to Yarkon Park and
+[![Tel Aviv-Yafo](video/tel-aviv-yafo.gif)](https://isometriccity.com/tel-aviv-yafo)
+
+First city: **[Tel Aviv-Yafo](https://isometriccity.com/tel-aviv-yafo)** (`/tel-aviv-yafo` on the dev server), from Jaffa to Yarkon Park and
 Ramat Gan, including the sea, painted with AI (OpenAI's image model through the Codex CLI). Full-quality clip: [`video/tel-aviv-yafo.mp4`](video/tel-aviv-yafo.mp4).
 
-[![Stuttgart](video/stuttgart.gif)](https://isometricworld.dmytrokrasun.com/stuttgart)
+[![Stuttgart](video/stuttgart.gif)](https://isometriccity.com/stuttgart)
 
-Second city: **[Stuttgart](https://isometricworld.dmytrokrasun.com/stuttgart)** (`/stuttgart`), by [Lukas Hermann](https://lukashermann.dev/): the city and the towns
+Second city: **[Stuttgart](https://isometriccity.com/stuttgart)** (`/stuttgart`), by [Lukas Hermann](https://lukashermann.dev/): the city and the towns
 around it from LGL Baden-Württemberg open data, drawn procedurally instead of painted. Full-quality clip:
 [`video/stuttgart.mp4`](video/stuttgart.mp4).
 
-[![Zagreb](video/zagreb.gif)](https://isometricworld.dmytrokrasun.com/zagreb)
+[![Zagreb](video/zagreb.gif)](https://isometriccity.com/zagreb)
 
-Third city: **[Zagreb](https://isometricworld.dmytrokrasun.com/zagreb)** (`/zagreb`), by [Andrej Šimunaj](https://zeropointstudio.io): the whole city (its 17
+Third city: **[Zagreb](https://isometriccity.com/zagreb)** (`/zagreb`), by [Andrej Šimunaj](https://zeropointstudio.io): the whole city (its 17
 districts) from the City of Zagreb's ZG3D LoD2 model, with urban Zagreb painted with AI (OpenAI's and Google's image models through fal.ai). Also on Andrej's
 site, [zagreb.zeropointstudio.io](https://zagreb.zeropointstudio.io). Full-quality clip:
 [`video/zagreb.mp4`](video/zagreb.mp4).
 
-[![Wieliczka](video/wieliczka.gif)](https://isometricworld.dmytrokrasun.com/wieliczka)
+[![Wieliczka](video/wieliczka.gif)](https://isometriccity.com/wieliczka)
 
-Fourth city: **[Wieliczka](https://isometricworld.dmytrokrasun.com/wieliczka)** (`/wieliczka`), by [Maciek Chmura](https://maciek.cloud/): the town near Kraków from
+Fourth city: **[Wieliczka](https://isometriccity.com/wieliczka)** (`/wieliczka`), by [Maciek Chmura](https://maciek.cloud/): the town near Kraków from
 GUGiK, Poland's national open geodata, drawn procedurally instead of painted, with its salt mine's levels under
 the town and a biplane to fly over it. Full-quality clip: [`video/wieliczka.mp4`](video/wieliczka.mp4).
 Map data © OpenStreetMap contributors · Opracowano na podstawie materiałów państwowego zasobu geodezyjnego i
 kartograficznego (GUGiK, CC BY 4.0) · Terrain: GUGiK NMT, Copernicus DEM © DLR, Airbus DS · Salt mine: plan by
 W. Hondius, 1645 (public domain).
+
+[![Kraków](video/krakow.gif)](https://isometriccity.com/krakow)
+
+Fifth city: **[Kraków](https://isometriccity.com/krakow)** (`/krakow`), by [Piotr Kulpiński](https://kulpinski.dev/): the whole city, from
+the Old Town and Wawel to Nowa Huta, on the same map and in the same style as Wieliczka, from the same GUGiK data,
+with MPK's trams on their real lines and dorożki (horse-drawn carriages) round Rynek Główny. Full-quality clip:
+[`video/krakow.mp4`](video/krakow.mp4). Same credits as Wieliczka, without the salt mine's plan.
+
+Elsewhere: **[Bratislava](https://bratislava.jantursky.com/)**, by [Ján Turský](https://jantursky.com/), a fork on its own site: the whole city from
+OpenStreetMap and Copernicus terrain, styled, with a landmarks guide and a flight over the city.
 
 ## The idea
 
@@ -251,7 +263,7 @@ most tiles differ slightly, so `--parts` is what keeps a fix small.
 | paint | `pipeline/src/paint.ts` | Codex CLI image generation (ChatGPT login, no API key). Each window gets four images: the render, the height map, the style reference (`pipeline/style/reference.png`) and the tree species sheet (`pipeline/style/trees.png`: ficus, tipuana, jacaranda, flame tree, olive, Aleppo pine, eucalyptus, date and fan palms; the render colour-codes each crown's species, mostly one species per ~40 m patch). Windows are 1024 px with stride 896, painted in rings from the centre; each continues its painted neighbours. With `PAINT_BACKEND=fal` (`FAL_KEY`) the windows go to an image model on fal.ai instead, many at once (`-j`), each call's billed cost logged to `paint-spend.jsonl` and capped by `PAINT_BUDGET_USD`. Open sea reuses one validated sea texture. Any window with a black band or patch is repainted, and every restart re-checks finished windows. Negative window numbers need `--window=-7,4`. To fix something on a seam, delete the neighbour sharing it first (each window copies its painted neighbours' edge strips, so a repaint would copy the old mistake back). When tiles are assembled, deep water in every window is shifted to the median deep-sea colour, fading in from the coast, so the sea has no window-sized patches. `--older=<ISO time>` repaints windows painted before that time (after a style change) alongside a normal run. `--assemble` only rebuilds the art tiles. |
 | export | `pipeline/src/export.ts` | Builds the `map` layer (paints, renders where unpainted) and the `photo` layer (renders) as an AVIF pyramid, only the tiles whose source changed since the published state, into the local cache. Every tile's content hash goes into `tiles-<layer>.<hash>.json` (the viewer requests `?v=<hash>`). Each city's opening view is saved as a small preview image (`preview/`), shown until the tiles are in. Roads go out columnar and delta-coded. OSM borders are projected onto the real terrain height from the height pass. OSM road bridges (layer > 0) are drawn over the painted tiles in the painted road style, so a bridge deck always lies on top of any rails or lanes Codex drew across it. |
 | publish | `pipeline/src/publish.ts` | Uploads the cache to the R2 bucket (tiles and previews first, `world.json` last), checks every upload, records the published state, empties the cache. |
-| web | `web/src/scripts/map.ts`, `traffic.ts`, `cats.ts`, `sky.ts` | OpenSeadragon deep zoom: a sparse pyramid with a tile index (no 404s), level blending, and zoom limited to the metro. A canvas overlay draws borders, labels, and simulated cars and buses on OSM roads (split at every shared node): lanes within the drawn asphalt, car following with safe gaps, junctions taken in turns by approach, drifting cruise speeds; hidden behind buildings using the height pass and under bridges (higher OSM layer). A few street cats (~1 per 900 m of street) sit and stroll on the pavements when zoomed in close; small flocks of green parakeets dart over the streets, and every ~2 min an airliner comes in from the sea on the Ben Gurion approach and fades out inland. Regions can opt into more life (`life` in `places.ts`): detailed vehicles (body and cabin with windows and lights, vans, buses with their window band, shadows cast like the styled render's), coach parks of a tourist site (rows of parked coaches as on the orthophoto, coaches driving to and from them along the road graph by Dijkstra distances; `traffic.ts`), and pigeons on a square (walking, pecking, taking off as a flock; `pigeons.ts`). With `life.foreground` the render also writes a mask of what stands higher than a car (crowns, walls and roofs over ~2.5 m); export cuts those pixels out of the render as the `fg` tile layer (transparent elsewhere, z5–8), and the viewer draws it back over the vehicles where they are (`foreground.ts`), so they pass under trees and behind houses partly covered instead of fading out. Regions can opt into viewer effects (`effects` in `places.ts`): a biplane to fly over the map (`fly.ts`: arrows or WASD bank it into turns and change its speed, a finger or the mouse held on the map steers it there, the map follows; a 3D model built in `biplane.ts` with three.js, loaded at the first take-off, seen through the map's camera and lit by its sun, an object of the map at 2.5× life size flying 45 m up, smoke puffs behind; its shadow lies over roofs, walls and crowns, read from the render's height pass, which export writes as `tiles/height/` for regions with a biplane, `heights.ts`). Round buttons in the top right corner, one under the other, switch them. More effects: cloud shadows drifting over the map (`clouds.ts`), and a search box finding streets and places by name with `/` (`search.ts`; export writes `data/search`: named roads and the named places of the region's OSM extract). Keys: **B** borders · **T** traffic · **P** raw render · **I** about · **V** video mode (`?video`) · **F** fly (Esc lands). `/#metro` shows the whole metro. |
+| web | `web/src/scripts/map.ts`, `traffic.ts`, `cats.ts`, `sky.ts` | OpenSeadragon deep zoom: a sparse pyramid with a tile index (no 404s), level blending, and zoom limited to the metro. A canvas overlay draws borders, labels, and simulated cars and buses on OSM roads (split at every shared node): lanes within the drawn asphalt, car following with safe gaps, junctions taken in turns by approach, drifting cruise speeds; hidden behind buildings using the height pass and under bridges (higher OSM layer). A few street cats (~1 per 900 m of street) sit and stroll on the pavements when zoomed in close; small flocks of green parakeets dart over the streets, and every ~2 min an airliner comes in from the sea on the Ben Gurion approach and fades out inland. Regions can opt into more life (`life` in `places.ts`): detailed vehicles (body and cabin with windows and lights, vans, buses with their window band, shadows cast like the styled render's), coach parks of a tourist site (rows of parked coaches as on the orthophoto, coaches driving to and from them along the road graph by Dijkstra distances; `traffic.ts`), and pigeons on a square (walking, pecking, taking off as a flock; `pigeons.ts`). With `life.foreground` the render also writes a mask of what stands higher than a car (crowns, walls and roofs over ~2.5 m); export cuts those pixels out of the render as the `fg` tile layer (transparent elsewhere, z5–8), and the viewer draws it back over the vehicles where they are (`foreground.ts`), so they pass under trees and behind houses partly covered instead of fading out. Regions can opt into viewer effects (`effects` in `places.ts`): a biplane to fly over the map (`fly.ts`: arrows or WASD bank it into turns and change its speed, a finger or the mouse held on the map steers it there, the map follows; a 3D model built in `biplane.ts` with three.js, loaded at the first take-off, seen through the map's camera and lit by its sun, an object of the map at 2.5× life size flying 45 m up, smoke puffs behind; its shadow lies over roofs, walls and crowns, read from the render's height pass, which export writes as `tiles/height/` for regions with a biplane, `heights.ts`). Round buttons in the top right corner, one under the other, switch them. More effects: cloud shadows drifting over the map (`clouds.ts`), a search box finding streets and places by name with `/` (`search.ts`; export writes `data/search`: named roads and the named places of the region's OSM extract), and clouds around the map (`edgeclouds.ts`, `effects.edgeClouds`; the cloud button or **C** on any region, remembered in the browser): instead of fading into the dark page, the map lies in a sea of cloud, a WebGL2 shader over the screen with fog on the ground, a low deck, a bank of cumulus on the edge with strays over the map, big heaps further out and thin streaks high above, generated in ground metres (no repeats), lit like the map, with a subtle parallax and shade on the map; where the map ends is read from the coarsest tiles, so it needs no new data. Keys: **B** borders · **T** traffic · **P** raw render · **I** about · **V** video mode (`?video`) · **F** fly (Esc lands) · **C** clouds around the map. `/#metro` shows the whole metro. |
 
 **Stuttgart** (region `stuttgart`, `sources: "lgl"`, `look: "styled"`) differs from Tel Aviv:
 
@@ -445,6 +457,24 @@ npm run export -- wieliczka-town              # the levels go out with the regio
 - Areas: `jelacic` (a test patch around Trg bana Jelačića) and 16 `zagreb-*` areas, overlapping boxes
   trimmed to the outline.
 
+**Munich** (region `munich`, `sources: "bayern"`, `look: "styled"`, preset "munich") is Stuttgart's recipe on
+Bavarian data:
+
+- Data: Bayerische Vermessungsverwaltung open data (CC BY 4.0, `bayern.ts`): LoD2 buildings in the same AdV CityGML as
+  LGL's (read by `lod2.ts` unchanged; 2 km tiles, kept gzipped), DGM1 terrain (1 km GeoTIFFs), and tree crowns from
+  Einzelbäume, the state's inventory of every tree on the aerial survey with its height (one GeoPackage per lot,
+  read with `node:sqlite`; radii from height and neighbours as for nDOM crowns, `canopy.ts crownRadii`). No surface
+  model is needed, so the nDOM filters (wall edges, masts on the roadway) stay LGL's.
+- OSM from the Geofabrik Oberbayern extract via osmium. No ALKIS parcels are open in Bavaria: no house gardens.
+- Shape: the city (OSM relation 62428) and the 22 municipalities around it (Bergkirchen's farmland left out);
+  borders of the city, its 25 Stadtbezirke (admin_level 9) and the towns (8).
+- Camera: looks due north (0°), the city as on its maps (330° was tried on the core: more façades, less familiar). Areas: `marienplatz` (test patch), the city in 12
+  `munich-*` boxes and the towns in 10 `metro-*` boxes.
+- Painted: the Oktoberfest on the Theresienwiese (`pipeline/landmarks/oktoberfest/`: one overview painting of the whole
+  fair, cut out with its key and laid on the render as it is, `key.art`, stretched ~2.5×: soft at full zoom) and the old
+  town inside the Altstadtring (`altstadt`: four overlapping overviews ~2.2× to native scale, joined by `mosaic.ts`
+  along seam cuts, the Frauenkirche and Neues Rathaus each painted at native scale on top). The rest is the render.
+
 **Add an area:** add its bbox (and region) to `pipeline/src/areas.ts`, then run fetch, ground, scene, render, paint and export.
 Areas of one region share its camera and grid, so they line up.
 
@@ -484,6 +514,54 @@ npm run export -- agropoli-borgo
 
 NODE_OPTIONS=--max-old-space-size=12288 npm run scene -- agropoli   # the whole town
 ```
+
+### Look features (style presets)
+
+Everything the styled look can draw is a field of `StylePreset` in `pipeline/src/styles.ts`, documented there; a
+region picks a preset with `style` in `places.ts`. A new city starts from the preset closest to it and switches
+fields on or off in its own preset. A field that needs data beyond OSM does nothing without it. After switching
+a field: `fetch` (fetches only what is missing, such as `osm-power.json`), then `ground`, `scene`, `render` and
+`export` per area.
+
+| Field | Draws | Needs | stuttgart | zagreb | poland |
+|---|---|---|---|---|---|
+| `castShadow` | sun shadows of buildings and trees | | – | – | on |
+| `walls` | wall palette per building style | | – | – | on |
+| `monumental` | building kinds as monumental walls | | – | – | churches |
+| `eaves` | roof overhangs, gutters | LoD2 roofs | on | – | on |
+| `trunks` | broadleaf crowns on a trunk | | – | – | on |
+| `streetDetail` | OSM sidewalks and surfaces | | on | – | on |
+| `lawns` | lawns where the orthophoto is green | `gugik` | – | – | on |
+| `richTrees` | lobed crowns, species shapes | | – | – | on |
+| `bushes` | bushes from the low surface model | `gugik` | – | – | on |
+| `bridgeDetail` | bridge decks, parapets, piers | | on | – | on |
+| `bridgeAbutments` | bridge ends carried to the embankment | | on | – | on |
+| `bridgeParapets` | parapets on both edges of each bridge way, or the outer ones only | | outer | – | both |
+| `powerLines` | pylons and conductors | `osm-power.json` | on | – | on |
+| `playgrounds` | playground equipment | `osm-play.json` | on | – | on |
+| `waterDetail` | shallows, banks, streams as lines | `osm-water.json` | on | – | on |
+| `parkedCars` | cars on lots and bays | `osm-parking.json` | on | – | on |
+| `barriers` | OSM fences, walls, hedges, guard rails | `osm-barriers.json` | – | – | on |
+| `streetLamps` | street lamps | `osm-furniture.json` | on | – | on |
+| `roofsOnPosts` | carports, canopies, shelters | `osm-furniture.json` | – | – | on |
+| `streetFurniture` | stops, benches, flags (Polish), signs | `osm-furniture.json` | – | – | on |
+| `closedLines` | closed road and path ways kept whole | | on | on | on |
+| `roofDetail` | tiles, seams, chimneys | | on | – | on |
+| `bigRoofs` | halls and plant on big flat roofs | | on | – | – |
+| `flatRoofDetail` | membranes, small roof units | | on | – | – |
+| `creaseInk` | ink where the surface turns (ridges, roof meets wall) | | 0.55 | – | – |
+| `eavesShadow` | soft shadow under the eaves of pitched roofs | | on | – | – |
+| `insetWindows` | windows set into the wall | | on | – | – |
+| `wholeWindows` | no windows cut by roofs | | on | – | – |
+| `constructionSites` | sites with machines and cranes | | on | – | – |
+| `pitchMarkings` | football pitches, tennis courts, running-track lanes | | on | – | – |
+| `graves` | rows of graves in cemeteries | | on | – | – |
+| `pathInk` | inked paths, plazas and lots | | on | – | – |
+| `gardens` | hedges, fences, bushes, allotments on property lines | ALKIS (`lgl`) | on | – | – |
+| `treeShadow` | tree shadows over paths and streets | | on | – | – |
+| `repaint` | the AI-repaint house style | | on | on | – |
+| `ink` | ink outlines and ambient occlusion of the post pass: `strength`, crease range, corner darkening | | 0.75 | 0.75 | 0.9 |
+| `sawtoothRoofs` | sawtooth roofs on halls over this size (m²) | | 10000 | – | – |
 
 ## Licence
 

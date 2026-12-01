@@ -1,0 +1,35 @@
+---
+/** Layout of a blog post (src/pages/blog/*.md): title, author, date, the text, then the other posts. */
+import Page from "../components/Page.astro";
+import { AUTHORS } from "../authors.ts";
+import { posts, type PostMeta } from "../posts.ts";
+const { frontmatter: p } = Astro.props as { frontmatter: PostMeta };
+const author = AUTHORS[p.author];
+if (!author) throw new Error(`unknown author ${p.author} (web/src/authors.ts)`);
+const site = Astro.site ?? Astro.url;
+const url = new URL(Astro.url.pathname.replace(/(.)\/$/, "$1"), site).href;
+// the social card (pipeline/src/ogpages.ts): og/pages/blog/<slug>.jpg
+const slug = Astro.url.pathname.replace(/\/$/, "").split("/").pop();
+const others = posts().filter((o) => !url.endsWith(o.url));
+const jsonLd = {
+  "@context": "https://schema.org", "@type": "BlogPosting",
+  headline: p.title, description: p.description, datePublished: p.date, url,
+  image: { "@type": "ImageObject", url: new URL(p.image, site).href, caption: p.imageAlt },
+  author: { "@type": "Person", name: author.name, url: author.url },
+  publisher: { "@type": "Organization", name: "IsometricCity.com", url: new URL("/", site).href },
+};
+const date = new Date(p.date).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+---
+<Page title={`${p.title} · IsometricCity.com`} description={p.description} image={`/og/pages/blog/${slug}.jpg`} imageAlt={p.title} type="article" jsonLd={jsonLd}>
+	<article>
+		<h1>{p.title}</h1>
+		<p class="meta">By <a href={`/authors/${p.author}`}>{author.name}</a> · <time datetime={p.date}>{date}</time></p>
+		<slot />
+	</article>
+	{others.length > 0 && (
+		<>
+			<h2>More posts</h2>
+			<ul class="list">{others.map((o) => <li><a href={o.url}>{o.title}</a></li>)}</ul>
+		</>
+	)}
+</Page>

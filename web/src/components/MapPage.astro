@@ -3,6 +3,7 @@
 import { CITIES, REGIONS } from "../../../pipeline/src/places.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { HOSTING } from "../../../pipeline/src/hosting.ts";
+import { cityAuthors } from "../authors.ts";
 declare const __WEB_CACHE__: string; // data/web/, injected by astro.config.mjs
 interface Props { city: string; home?: boolean }
 interface Preview { file: string; lqip: string }
@@ -25,11 +26,22 @@ async function loadWorld(): Promise<World> {
 const world = await loadWorld();
 const preload = world.files ? [world.files["tiles-map"], world.files.borders].filter(Boolean) : ["tiles.json", "borders.json"];
 const pv = world.previews?.[city];
-const title = home ? "Isometric World" : `${c.title} · Isometric World`;
-const description = home ? "An isometric city map from open data." : `${c.title}: an isometric city map from open data.`;
+const title = home ? "IsometricCity.com" : `${c.title} Isometric City Map · IsometricCity.com`;
+const description = home ? "An isometric city map from open data."
+  : `${c.title}, ${region.country}, as an isometric city map: every building, street and tree from open data. Pan, zoom and watch the traffic.`;
+const makers = cityAuthors(city);
 // crawlers need absolute URLs: site comes from SITE_DOMAIN (astro.config.mjs)
 const site = Astro.site ?? Astro.url;
 const pageUrl = new URL(Astro.url.pathname.replace(/(.)\/$/, "$1"), site).href, ogImage = new URL(`/og/${home ? "index" : city}.jpg`, site).href;
+const jsonLd = {
+  "@context": "https://schema.org", "@type": "Map", name: `${c.title} isometric city map`, description, url: pageUrl,
+  image: { "@type": "ImageObject", url: ogImage, caption: `${c.title}, isometric city map` },
+  spatialCoverage: { "@type": "Place", name: `${c.title}, ${region.country}`,
+    geo: { "@type": "GeoCoordinates", latitude: c.center[0], longitude: c.center[1] } },
+  creator: makers.map((m) => ({ "@type": "Person", name: m.name, url: m.url })),
+  isPartOf: { "@type": "WebSite", name: "IsometricCity.com", url: new URL("/", site).href },
+  creditText: region.credits.join(" · "),
+};
 ---
 
 <html lang="en">
@@ -49,7 +61,7 @@ const pageUrl = new URL(Astro.url.pathname.replace(/(.)\/$/, "$1"), site).href, 
 		<meta name="description" content={description} />
 		{/* social cards: web/public/og/<city>.jpg, made by pipeline/src/og.ts from the published tiles */}
 		<meta property="og:type" content="website" />
-		<meta property="og:site_name" content="Isometric World" />
+		<meta property="og:site_name" content="IsometricCity.com" />
 		<meta property="og:title" content={title} />
 		<meta property="og:description" content={description} />
 		<link rel="canonical" href={pageUrl} />
@@ -57,11 +69,12 @@ const pageUrl = new URL(Astro.url.pathname.replace(/(.)\/$/, "$1"), site).href, 
 		<meta property="og:image" content={ogImage} />
 		<meta property="og:image:width" content="1200" />
 		<meta property="og:image:height" content="630" />
-		<meta property="og:image:alt" content={home ? "Isometric World, an isometric city map from open data" : `${c.title}, isometric city map`} />
+		<meta property="og:image:alt" content={home ? "IsometricCity.com, an isometric city map from open data" : `${c.title}, isometric city map`} />
 		<meta name="twitter:card" content="summary_large_image" />
 		<meta name="twitter:title" content={title} />
 		<meta name="twitter:description" content={description} />
 		<meta name="twitter:image" content={ogImage} />
+		<script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
 		{/* Pirsch Analytics (cookie-free), proxied first-party by worker/index.ts; the access key is a Worker secret */}
 		{!import.meta.env.DEV && <script is:inline defer src="/p/s.js" id="pianjs" data-hit-endpoint="/p/v" data-event-endpoint="/p/e" data-session-endpoint="/p/k"></script>}
 	</head>
@@ -86,6 +99,18 @@ const pageUrl = new URL(Astro.url.pathname.replace(/(.)\/$/, "$1"), site).href, 
 			if (/^#(@|metro)/.test(location.hash) || new URLSearchParams(location.search).has("at")) document.getElementById("preview")?.remove();
 		</script>
 		<footer id="credits"></footer>
+		<!-- the map's text alternative: what a screen reader (and a crawler) gets instead of the canvas -->
+		<section id="about" class="sr-only">
+			<h1>{c.title} isometric city map</h1>
+			<p>{c.title}, {region.country}, drawn as one isometric illustration you can pan and zoom: every building, street and
+				tree where it really is, built from open data, with simulated traffic on top.</p>
+			{makers.length > 0 && <p>Made by {makers.map((m, i) => <>{i > 0 && ", "}<a href={`/authors/${m.slug}`}>{m.name}</a></>)}.</p>}
+			<p>Sources: {region.credits.join(" · ")}</p>
+			<ul>
+				<li><a href="/blog/how-isometric-city-maps-are-built">How the isometric city maps are built</a></li>
+				<li><a href="/">All cities</a></li>
+			</ul>
+		</section>
 		<!-- video mode (?video or V): big credit line above the area social apps cover with their UI -->
 		<div id="video-credit">{region.credits.map((line, i) => <>{i > 0 && <br />}{line}</>)}</div>
 
@@ -95,6 +120,7 @@ const pageUrl = new URL(Astro.url.pathname.replace(/(.)\/$/, "$1"), site).href, 
 			/* the map owns every gesture: no browser pan/pinch/double-tap zoom of the page, no long-press callout */
 			#map { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 			#map { position: fixed; inset: 0; background: #0e0f12; }
+			.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 			#preview { position: fixed; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; background: #0e0f12; }
 			/* landscape: the image is 0.8 × as tall as wide; portrait and squarish screens: 2.2 × (export.ts PREVIEWS) */
 			#preview .frame { position: absolute; left: 0; top: 50%; width: 100%; aspect-ratio: 1 / 0.8; transform: translateY(-50%); }
@@ -105,16 +131,27 @@ const pageUrl = new URL(Astro.url.pathname.replace(/(.)\/$/, "$1"), site).href, 
 				#preview .lqip { background-image: var(--lqip-port); }
 			}
 			#overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
-			#credits { position: fixed; right: 0; bottom: 0; z-index: 10; font-size: 11px; line-height: 1.4; max-width: calc(100vw - 48px);
-				padding: 3px calc(8px + env(safe-area-inset-right, 0px)) calc(3px + env(safe-area-inset-bottom, 0px)) 8px;
-				background: rgba(255, 255, 255, 0.85); color: #333; border-top-left-radius: 6px; }
+			/* credits: a quiet dark bar; the licence credits always show (.always, map.ts), the rest (code link, makers) slides up on
+			   hover, keyboard focus or a tap (.open, map.ts) */
+			#credits { --row: 1.4em; position: fixed; right: 0; bottom: 0; z-index: 10; font-size: 11px; line-height: var(--row); max-width: calc(100vw - 48px);
+				transition: background 0.25s;
+				padding: 3px calc(22px + env(safe-area-inset-right, 0px)) calc(3px + env(safe-area-inset-bottom, 0px)) 8px;
+				background: rgba(18, 20, 24, 0.62); color: rgba(255, 255, 255, 0.82); border-top-left-radius: 6px; backdrop-filter: blur(4px); cursor: default; }
+			#credits::after { content: "▴"; position: absolute; top: 3px; right: calc(8px + env(safe-area-inset-right, 0px)); opacity: 0.6; transition: transform 0.25s; }
+			#credits .lines { max-height: 0; overflow: hidden; transition: max-height 0.25s ease; }
+			#credits:hover, #credits:focus-within, #credits.open { background: rgba(18, 20, 24, 0.82); }
+			#credits:hover .lines, #credits:focus-within .lines, #credits.open .lines { max-height: 50vh; }
+			#credits:hover::after, #credits:focus-within::after, #credits.open::after { transform: rotate(180deg); }
 			#credits .credit { white-space: nowrap; }
-			#credits a { color: #0b63c5; text-decoration: none; touch-action: manipulation; }
+			#credits a { color: #9cc7ff; text-decoration: none; touch-action: manipulation; }
+			#credits a:hover { text-decoration: underline; }
 			@media (pointer: coarse) { #credits { font-size: 12px; } #credits a { padding: 4px 0; } }
 			/* phones: a full-width bar with left-aligned lines, clear of the notch corners and the home indicator */
 			@media (max-width: 640px) {
 				#credits { left: 0; max-width: none; border-radius: 0; text-align: left;
-					padding: 5px calc(12px + env(safe-area-inset-right, 0px)) calc(5px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px)); }
+					padding: 5px calc(28px + env(safe-area-inset-right, 0px)) calc(5px + env(safe-area-inset-bottom, 0px)) calc(12px + env(safe-area-inset-left, 0px)); }
+				#credits .credit { white-space: normal; } /* too narrow for a whole credit on one line */
+				#credits::after { top: 5px; right: calc(12px + env(safe-area-inset-right, 0px)); }
 			}
 			#video-credit { display: none; position: fixed; z-index: 10; left: 50%; bottom: calc(9svh + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
 				width: max-content; max-width: 92vw; padding: 0.35em 0.8em; border-radius: 0.5em; text-align: center;
@@ -122,17 +159,31 @@ const pageUrl = new URL(Astro.url.pathname.replace(/(.)\/$/, "$1"), site).href, 
 				background: rgba(10, 12, 16, 0.42); backdrop-filter: blur(4px); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); pointer-events: none; }
 			body.video #video-credit { display: block; }
 			body.video #credits { display: none; }
-			/* round switches in the top right corner, one under the other in a fixed order: the guide (guide.ts),
-			   the salt mine (mine.ts), the biplane (fly.ts) */
+			/* round switches in the top right corner, one under the other in a fixed order: the guide (guide.ts), the salt mine (mine.ts),
+			   the biplane (fly.ts), the clouds around the map (map.ts, edgeclouds.ts) */
 			#corner-buttons { position: fixed; z-index: 10; top: calc(12px + env(safe-area-inset-top, 0px)); right: calc(12px + env(safe-area-inset-right, 0px));
 				display: flex; flex-direction: column; gap: 8px; }
+			/* soft like the zoom pill; on: a ring (inset, so the button keeps its size) and full strength */
 			#corner-buttons > button { width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center; cursor: pointer;
-				background: rgba(255, 255, 255, 0.85); color: #555; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); touch-action: manipulation; }
-			#corner-buttons > button[aria-pressed="true"] { background: #1f2a37; color: #fff; }
-			#corner-buttons > button:hover { filter: brightness(1.08); }
+				background: rgba(255, 255, 255, 0.55); color: #444; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18); opacity: 0.7;
+				transition: opacity 0.2s, background 0.2s, box-shadow 0.2s; backdrop-filter: blur(3px); touch-action: manipulation; }
+			#corner-buttons > button:hover { opacity: 1; background: rgba(255, 255, 255, 0.85); }
+			#corner-buttons > button[aria-pressed="true"] { opacity: 1; background: rgba(255, 255, 255, 0.85); color: #1d5fbf;
+				box-shadow: inset 0 0 0 2px #1d5fbf, 0 1px 3px rgba(0, 0, 0, 0.18); }
 			#mine-toggle { order: 2; }
 			#fly-toggle { order: 3; }
+			#clouds-toggle { order: 4; }
 			body.video #corner-buttons { display: none; }
+			/* zoom pill, last in the corner column (map.ts): quiet until hovered */
+			#zoom { order: 9; width: 40px; display: flex; flex-direction: column; align-items: center; border-radius: 20px;
+				background: rgba(255, 255, 255, 0.55); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18); color: #444; font-size: 10px;
+				font-variant-numeric: tabular-nums; opacity: 0.7; transition: opacity 0.2s, background 0.2s; backdrop-filter: blur(3px); user-select: none; }
+			#zoom:hover { opacity: 1; background: rgba(255, 255, 255, 0.85); }
+			#zoom button { width: 40px; height: 30px; padding: 0; border: 0; background: none; color: inherit; font-size: 17px; line-height: 1;
+				cursor: pointer; touch-action: manipulation; }
+			#zoom span { padding: 1px 0; }
+			#zoom span.over { color: #9a6a00; }
+			body.video #zoom { display: none; }
 		</style>
 
 		<script>

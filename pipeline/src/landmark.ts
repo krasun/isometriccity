@@ -7,7 +7,7 @@
  *       [--style reference-simple.png] [--ref data/raw/photos/<dir>/<file>]…
  *       → landmark-<name>/art.png: frame (global art px, 3:2 or 2:3) painted at 1536×1024 (1024×1536) from pipeline/landmarks/<name>/overview.txt.
  *         --base paint: edit the area's existing painting (outside the landmark stays pixel-identical); render: paint the
- *         3D render. --aerial adds the draped orthophoto (true shape; aerial.ts --source, city is sharper). --ref: open-licence photos (PD/CC0/CC BY only).
+ *         3D render. --aerial adds the draped orthophoto (true shape; aerial.ts --source, city is sharper). --ref (overview and edit): open-licence photos (PD/CC0/CC BY only).
  *   … <area> <name> edit <prompt.txt> [--box x0,y0,x1,y1]
  *       → Codex edits art.png. Codex redraws the WHOLE image (it dropped a footbridge once), so --box pastes only that
  *         box (art px of the 1536×1024 image, 8 px feather) into art.png. The previous art is kept as art-<n>.png.
@@ -144,8 +144,14 @@ if (cmd === "overview") {
 if (cmd === "edit") {
   if (!promptArg || !existsSync(art)) throw new Error("usage: landmark.ts <area> <name> edit <prompt.txt> [--box x0,y0,x1,y1] (after overview)");
   copyFileSync(art, join(dir, "image.png"));
-  const prompt = `Use your image generation tool to EDIT the attached image image.png (${OW}x${OH}).\n${readFileSync(promptArg, "utf8").trim()}\n${output(join(dir, "edit.png"))}`;
-  const s = await run(["image.png"], prompt, join(dir, "edit.png"));
+  const images = ["image.png"];
+  for (const [k, f] of args.ref!.entries()) {
+    await sharp(f).resize(1024, 1024, { fit: "inside" }).png().toFile(join(dir, `ref${k + 1}.png`));
+    images.push(`ref${k + 1}.png`);
+  }
+  const refs = images.slice(1).map((f) => `\n${f}: a photo of the landmark. Use it ONLY for what it looks like, redrawn in the style of image.png seen from its camera; it says nothing about position or size, and never copy its photographic look.`).join("");
+  const prompt = `Use your image generation tool to EDIT the attached image image.png (${OW}x${OH}).${refs}\n${readFileSync(promptArg, "utf8").trim()}\n${output(join(dir, "edit.png"))}`;
+  const s = await run(images, prompt, join(dir, "edit.png"));
   const edited = await fill(join(dir, "edit.png")).raw().toBuffer();
   keepArt();
   if (!args.box) await sharp(edited, { raw: { width: OW, height: OH, channels: 3 } }).png().toFile(art);
@@ -207,7 +213,7 @@ ${output(join(dir, "key.png"))}`;
   for (const v of out) if (v) n++;
   console.log(`key: ${s.toFixed(0)}s, kept pixels drift ${(drift / Math.max(1, kept) / 3).toFixed(1)} (0 = untouched), mask ${(n / out.length * 100).toFixed(1)}% of the frame`);
   const listFile = join(base, "cutouts.json"), list: any[] = existsSync(listFile) ? readJson(listFile) : [];
-  const key = { mask: `landmark-${name}/mask.png`, frame: meta.frame, grow: 5, feather: 4, ...(native ? { art: `landmark-${name}/art.png` } : {}) };
+  const key = { mask: `landmark-${name}/mask.png`, frame: meta.frame, grow: 5, feather: 4, edge: "out" as const, ...(native ? { art: `landmark-${name}/art.png` } : {}) };
   const old = list.find((c) => c.name === name);
   if (old) old.key = key; else list.push({ name, key });
   writeFileSync(listFile + ".tmp", JSON.stringify(list, null, 2) + "\n");

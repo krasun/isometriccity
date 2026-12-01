@@ -1,0 +1,3 @@
+This is a map around the Porsche Museum in Stuttgart-Zuffenhausen: a brilliant white, faceted building that floats one storey above a dark recessed glass foyer on V-shaped supports.
+- KEEP, pixel for pixel exactly as they are: the museum with its white faceted walls, roof and skylight, its dark glass foyer, supports and the shadow under it, down to its foot, and the paved plaza directly at its foot; also the sculpture on the roundabout island to its right: the three tall white stems with a white car at the tip of each, and the island's lawn and trees.
+- REPLACE everything else with one flat solid pure magenta colour #FF00FF: the railway, the roads (also the roads round the island), car parks, all other trees and every other building.

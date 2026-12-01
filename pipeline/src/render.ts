@@ -32,6 +32,13 @@ const { values: args, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     j: { type: "string", default: "3" },
+    // render at most this many tiles, then exit (run again for the rest): a long run's heap grows until garbage
+    // collection takes minutes per tile, so a whole dense area renders in batches of fresh processes
+    limit: { type: "string" },
+    // --shard=i/n: take the i-th of n contiguous slices of the tiles left, so n processes split one area (run
+    // them together once; with --limit a later batch re-slices what is left)
+    shard: { type: "string" },
+    profile: { type: "boolean", default: false }, // log per-pass GPU timings per tile (slower: waits for the GPU)
     only: { type: "string" },
     parts: { type: "boolean", default: false }, // re-render the tiles under the buildings scene.ts swapped (osm-parts.json)
     box: { type: "string" },
@@ -53,8 +60,9 @@ const COPERNICUS = "Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus De
 /** Sources of the render manifest, per region data source (places.ts `sources`). */
 const SOURCE: Record<string, string> = {
   tlv: "Tel Aviv-Yafo Municipality open data",
-  lgl: "Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0 (LoD2, DGM1, nDOM1; verändert)",
+  lgl: "Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0 (LoD2, DGM1, nDOM1, ALKIS; verändert) · Datengrundlage: MLR (2025), dl-de/by-2-0 (FIONA; verändert)",
   zg3d: "Grad Zagreb, ZG3D 2022, data.zagreb.hr (Otvorena dozvola; izmijenjeno)",
+  bayern: "Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, CC BY 4.0 (LoD2, DGM1, Einzelbäume; verändert)",
   gugik: "Opracowano na podstawie materiałów państwowego zasobu geodezyjnego i kartograficznego (GUGiK: modele 3D budynków LoD1/LoD2, BDOT10k, NMT, NMPT, ortofotomapa)",
   campania: "Agenzia delle Entrate, cartografia catastale; MASE, Piano Straordinario di Telerilevamento (LiDAR); Regione Campania, CTR 2020 (CC BY 4.0)",
 };
@@ -90,10 +98,16 @@ async function openPage(browser: Awaited<ReturnType<typeof chromium.launch>>, di
     const type = file.endsWith(".js") ? "text/javascript" : file.endsWith(".json") ? "application/json" : file.endsWith(".bin") ? "application/octet-stream"
       : file.endsWith(".jpg") ? "image/jpeg" : file.endsWith(".png") ? "image/png" : "text/html";
     if (!existsSync(file)) return route.fulfill({ status: 404 });
+    const range = /^bytes=(\d+)-(\d+)$/.exec(route.request().headers()["range"] ?? ""); // height.bin comes in parts (renderer.ts)
+    if (range) {
+      const body = readFileSync(file), a = Number(range[1]), b = Math.min(body.length - 1, Number(range[2]));
+      return route.fulfill({ status: 206, body: body.subarray(a, b + 1), contentType: type, headers: { "Content-Range": `bytes ${a}-${b}/${body.length}` } });
+    }
     return route.fulfill({ body: readFileSync(file), contentType: type });
   });
+  page.on("console", (m) => { if (m.type() === "warning") console.warn(`  page: ${m.text()}`); });
   page.on("pageerror", (e) => console.error("  [page]", e.message));
-  await page.goto(`http://iso.local/?region=${area.region}&ss=${args.ss}&markers=${encodeURIComponent(args.markers!)}${area.mine ? `&mine=${area.mine}` : ""}${args.tex ? "&tex=1" : ""}${args.real ? "&real=1" : ""}`);
+  await page.goto(`http://iso.local/?region=${area.region}&ss=${args.ss}&markers=${encodeURIComponent(args.markers!)}${area.mine ? `&mine=${area.mine}` : ""}${args.tex ? "&tex=1" : ""}${args.real ? "&real=1" : ""}${args.profile ? "&profile=1" : ""}`);
   await page.waitForFunction(() => window.ready === true, null, { timeout: 30_000 });
   return page;
 }
@@ -105,15 +119,27 @@ const SHADOWS = REGIONS[area.region].look === "styled" && (args.real ? REAL_VIEW
 function withNeighbours(outDir: string, tx: number, ty: number) {
   const out: Record<string, unknown[]> = { b: [], t: [], m: [], s: [] }, seen = new Set<string>();
   for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
-    const f = join(outDir, "scene", `${tx + dx}_${ty + dy}.json`);
-    if (!existsSync(f)) continue;
-    const bin = JSON.parse(readFileSync(f, "utf8"));
-    for (const k of ["b", "t", "m", "s"]) for (const e of bin[k] ?? []) {
-      const id = `${k}${JSON.stringify(e)}`;
-      if (!seen.has(id)) { seen.add(id); out[k].push(e); }
-    }
+    const bin = keyedBin(join(outDir, "scene", `${tx + dx}_${ty + dy}.json`));
+    if (!bin) continue;
+    for (const [k, id, e] of bin) if (!seen.has(id)) { seen.add(id); out[k].push(e); }
   }
   return out as unknown as TileObjects;
+}
+
+/** Each bin is read for its own tile and its 8 neighbours: keep the parsed bins and their dedupe keys for the next tiles. */
+const binCache = new Map<string, Array<[string, string, unknown]> | null>();
+function keyedBin(f: string) {
+  let bin = binCache.get(f);
+  if (bin !== undefined) return bin;
+  bin = null;
+  if (existsSync(f)) {
+    const raw = JSON.parse(readFileSync(f, "utf8"));
+    bin = [];
+    for (const k of ["b", "t", "m", "s"]) for (const e of raw[k] ?? []) bin.push([k, `${k}${JSON.stringify(e)}`, e]);
+  }
+  binCache.set(f, bin);
+  if (binCache.size > 60) binCache.delete(binCache.keys().next().value!);
+  return bin;
 }
 
 async function renderOne(page: Page, tx: number, ty: number, outDir: string) {
@@ -121,7 +147,11 @@ async function renderOne(page: Page, tx: number, ty: number, outDir: string) {
   const binFile = join(outDir, "scene", `${tx}_${ty}.json`);
   const objects = existsSync(binFile) ? JSON.parse(readFileSync(binFile, "utf8")) : undefined;
   const casters = SHADOWS ? withNeighbours(outDir, tx, ty) : undefined;
-  const r = await page.evaluate(([x, y, o, c]) => window.renderTile(x, y, o, c), [tx, ty, objects, casters] as const);
+  const t1 = Date.now();
+  // one JSON string crosses to the page far faster than Playwright's per-value serialisation of a large object
+  const r = await page.evaluate(([x, y, o, c]) => window.renderTile(x, y, o && JSON.parse(o), c && JSON.parse(c)),
+    [tx, ty, objects && JSON.stringify(objects), casters && JSON.stringify(casters)] as const);
+  const t2 = Date.now();
   const color = Buffer.from(r.color.split(",")[1], "base64");
   await writeAtomic(sharp(color).resize(T, T, { kernel: "lanczos3" }).png({ compressionLevel: 6 }), join(outDir, RENDER_DIR, `${tx}_${ty}.png`));
   if (args.real) { console.log(`  ${tx}_${ty}: ${((Date.now() - t0) / 1000).toFixed(1)}s`); return; }
@@ -129,7 +159,7 @@ async function renderOne(page: Page, tx: number, ty: number, outDir: string) {
   await writeAtomic(sharp(Buffer.from(r.height, "base64"), { raw: { width: 256, height: 256, channels: 4 } }).flip().png(), join(outDir, "height", `${tx}_${ty}.png`));
   // the foreground mask (life.foreground), at the colour's size: one channel, its edges smoothed by the resize
   if (r.fg) await writeAtomic(sharp(Buffer.from(r.fg.split(",")[1], "base64")).extractChannel(0).resize(T, T, { kernel: "lanczos3" }).png({ compressionLevel: 6 }), join(outDir, "fg", `${tx}_${ty}.png`));
-  console.log(`  ${tx}_${ty}: ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+  console.log(`  ${tx}_${ty}: ${((Date.now() - t0) / 1000).toFixed(1)}s${args.profile ? ` ${JSON.stringify({ load: t1 - t0, page: t2 - t1, write: Date.now() - t2, ...r.ms })}` : ""}`);
 }
 
 /** A mine level's tiles: those within 600 art px of its extent (mine.json, ENU), drawn at the terrain's heights. */
@@ -189,8 +219,12 @@ async function main() {
     const [bx0, by0, bx1, by1] = args.box.split(",").map(Number);
     tiles = tiles.filter(([x, y]) => x >= bx0 && x <= bx1 && y >= by0 && y <= by1);
   }
-  const todo = tiles.filter(([x, y]) => args.force || args.parts || !existsSync(join(outDir, RENDER_DIR, `${x}_${y}.png`)));
-  console.log(`${areaName}: ${all.length} tiles, ${todo.length} to render`);
+  const left = tiles.filter(([x, y]) => args.force || args.parts || !existsSync(join(outDir, RENDER_DIR, `${x}_${y}.png`)));
+  const [si, sn] = (args.shard ?? "0/1").split("/").map(Number);
+  if (!(Number.isInteger(si) && Number.isInteger(sn) && sn >= 1 && si >= 0 && si < sn)) throw new Error(`--shard ${args.shard}: want i/n with 0 <= i < n`);
+  const per = Math.ceil(left.length / sn), shardTodo = left.slice(si * per, (si + 1) * per);
+  const todo = args.limit ? shardTodo.slice(0, Number(args.limit)) : shardTodo;
+  console.log(`${areaName}: ${all.length} tiles, ${left.length} to render${todo.length < left.length ? `, ${todo.length} in this run` : ""}`);
 
   const manifestPath = join(outDir, "manifest.json");
   if (!existsSync(join(outDir, "ground", "meta.json"))) throw new Error(`run: npm run ground -- ${areaName}`);

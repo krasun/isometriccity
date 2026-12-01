@@ -17,7 +17,8 @@ export interface Region {
   origin: { lat: number; lon: number; h: number };
   /** Compass bearing the camera looks toward (pick it diagonal to the main street grid). */
   headingDeg: number;
-  /** OSM country (name:en of the admin_level=2 area) and municipality names (admin_level=8) for the border overlay. */
+  /** OSM country (name:en of the admin_level=2 area) and municipality names (admin_level=8) for the border overlay; "Name@9"
+   *  takes only that name's relation at that admin_level. */
   country: string;
   municipalities: string[];
   /** admin_level values of the border overlay's municipalities (default ["8"]; a city-county like Stuttgart is 6). */
@@ -27,6 +28,12 @@ export interface Region {
    * holds what Geofabrik cut: use it when every municipality lies well inside it (Croatia for Zagreb).
    */
   boundariesFrom?: "overpass" | "extract";
+  /**
+   * Place names over the map when zoomed in (web map.ts; export.ts writes them, on the terrain, to data/labels):
+   * `districts` the city's districts, OSM boundaries at `level` inside the city `in` (boundaries.ts fetches them),
+   * named at their widest point; `sights` [name, lat, lon] (OSM positions), shown closer in. Off the map: left out.
+   */
+  labels?: { districts?: { level: string; in: string }; sights?: Array<[string, number, number]> };
   /**
    * Airliners on final approach drawn over the map (optional): runway threshold, true heading,
    * threshold ellipsoid height (default 0) and the stretch drawn in metres before the threshold
@@ -52,7 +59,7 @@ export interface Region {
    * are lines running every `every` min, the others single trains `single` min apart (a few a day: rarely seen).
    */
   rail?: {
-    stock: "zet"; tramInterval: number; interval?: Record<string, number>; night?: string[];
+    stock: "zet" | "mpk"; tramInterval: number; interval?: Record<string, number>; night?: string[];
     mainline?: { line: string; every: number; single: number };
   };
   /** Squares the pigeon flocks wheel over (web/src/scripts/sky.ts Pigeons), lat/lon; Tel Aviv has its parakeets instead. */
@@ -60,10 +67,14 @@ export interface Region {
   /**
    * Viewer effects (web/src/scripts): fly, a biplane to fly over the map (fly.ts; a button and F take off and
    * land); clouds, their shadows drifting over the map (clouds.ts); search, a box finding streets and places by
-   * name (search.ts; export.ts writes the index); guide, a side panel of the region's landmarks and
-   * neighbourhoods (guide.ts; the data in guides.ts).
+   * name (search.ts; export.ts writes the index); edgeClouds, the map lying in a sea of cloud instead of fading into
+   * the dark page, on by default where set (edgeclouds.ts; the cloud button, C or `?edgeclouds` switch them on any region);
+   * guide, a side panel of the region's landmarks and neighbourhoods (guide.ts; the data in guides.ts).
    */
-  effects?: { fly?: boolean; clouds?: boolean; search?: boolean; guide?: boolean };
+  effects?: { fly?: boolean; clouds?: boolean; search?: boolean; edgeClouds?: boolean; guide?: boolean };
+  /** AVIF encoder for the region's tiles (export.ts; default quality 50, effort 4). Changing it re-encodes and
+   *  re-uploads every tile of the region. */
+  avif?: { quality: number; effort: number };
   /**
    * Life on the map (web/src/scripts). `vehicles: "detailed"`: cars drawn as body and cabin with windows and
    * lights (hatchbacks, saloons, SUVs, vans), buses with their window band, shadows cast like the render's
@@ -82,6 +93,8 @@ export interface Region {
     coaches?: Array<{ name: string; at: [number, number]; heading: number; row: number; count: number; step: number }>;
     pigeons?: Array<{ name: string; at: [number, number]; r: number; count: number }>;
     walkers?: Array<{ name: string; path: Array<[number, number]>; r: number }>;
+    /** horse-drawn carriages walking round a closed loop of [lat, lon] (carriages.ts: Kraków's dorożki round Rynek Główny) */
+    carriages?: { loop: Array<[number, number]>; count: number };
   };
   /** Small airfield with light aircraft taking off, flying its routes and landing (optional). web/src/scripts/sky.ts. */
   airfield?: Airfield;
@@ -106,11 +119,13 @@ export interface Region {
    *   "gugik" GUGiK (Poland) open data: LoD2 + LoD1 2024 buildings with their BDOT10k function, the buildings
    *          they lack from BDOT10k and OSM outlines (roofs fitted to the NMPT: fitroof.ts), tree crowns from
    *          NMPT − NMT, NMT terrain (gugik.ts; the powiats in `teryt`)
+   *   "bayern" Bayerische Vermessungsverwaltung open data (bayern.ts): LoD2 buildings (the same AdV CityGML as
+   *          LGL's), DGM1 terrain, tree crowns from the Einzelbäume inventory (each tree's position and height)
    *   "campania" Agenzia delle Entrate cadastre footprints (and OSM outlines it lacks), roofs fitted to the MASE PST
    *          LiDAR surface model (fitroof.ts), crowns from DSM − DTM, PST and CTR 2020 terrain (campania.ts)
    *   unset  OSM buildings and trees, Copernicus GLO-30 terrain
    */
-  sources?: "tlv" | "lgl" | "zg3d" | "gugik" | "campania";
+  sources?: "tlv" | "lgl" | "zg3d" | "gugik" | "bayern" | "campania";
   /** sources "campania": the old town ([lat, lon] ring), whose roofs are older, darker tile. */
   oldTown?: Array<[number, number]>;
   /** sources "gugik": TERYT codes of the powiats (counties) whose buildings the areas need, e.g. ["1219"]. */
@@ -120,7 +135,7 @@ export interface Region {
    *   "painted"  (default) the render is only the input: every window is repainted by the image model (paint.ts)
    *   "styled"   the renderer draws the finished look itself (STYLED in page/renderer.ts): LoD2 roofs and
    *              facades, hillshade, outlines, OSM roof/facade colours, landmarks, tunnel portals, bridge models
-   * Only the styled look draws LoD2 meshes, so a region with LoD2 buildings ("lgl") needs "styled".
+   * Only the styled look draws LoD2 meshes, so a region with LoD2 buildings ("lgl", "bayern") needs "styled".
    */
   look?: "painted" | "styled";
   /** look "styled": the preset in styles.ts (shadows, palettes…; default "stuttgart"). */
@@ -211,7 +226,7 @@ export const REGIONS: Record<string, Region> = {
     headingDeg: 257, // looks WSW from the Neckar side, where the Kessel opens; main grid (Königstraße, 212°) at 45°
     country: "Germany",
     municipalities: [
-      "Stuttgart", "Fellbach", "Kernen im Remstal", "Esslingen am Neckar", "Ostfildern", "Neuhausen auf den Fildern",
+      "Stuttgart", "Fellbach", "Kernen im Remstal", "Esslingen am Neckar", "Ostfildern", "Denkendorf", "Neuhausen auf den Fildern",
       "Filderstadt", "Leinfelden-Echterdingen", "Sindelfingen", "Leonberg", "Gerlingen", "Ditzingen",
       "Korntal-Münchingen", "Kornwestheim", "Remseck am Neckar", "Waiblingen", "Ludwigsburg", "Böblingen",
     ],
@@ -221,10 +236,12 @@ export const REGIONS: Record<string, Region> = {
     pigeons: [[48.7784, 9.17978], [48.7752, 9.17843], [48.77663, 9.1811], [48.80345, 9.21697]],
     credits: [
       "Map data © OpenStreetMap contributors · Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0 (verändert)",
-      "Buildings: LGL LoD2 · Terrain: LGL DGM1, Copernicus DEM © DLR, Airbus DS · Trees: LGL nDOM1",
-      "Luftbilder: Landeshauptstadt Stuttgart, Stadtmessungsamt, CC BY 4.0 (verändert) · Centre painted with AI",
+      "Buildings: LGL LoD2 · Terrain: LGL DGM1, Copernicus DEM © DLR, Airbus DS · Trees: LGL nDOM1 · Parcels: LGL ALKIS",
+      "Crops: Datengrundlage: MLR (2025), Datenlizenz Deutschland – Namensnennung – Version 2.0 (verändert)",
+      "Luftbilder: Landeshauptstadt Stuttgart, Stadtmessungsamt, CC BY 4.0; LGL DOP20 (verändert) · Centre painted with AI",
       // reference photos of the painted landmarks (ATTRIBUTION.md): the CC BY authors are named
       "Landmarks painted after Wikimedia Commons photos by J. Herzog, A. Praefcke, F. König, Enslin et al. (CC BY; verändert)",
+      "Porscheplatz sculpture painted after a photo by qwesy qwesy (CC BY 3.0; verändert)",
     ],
     // Stuttgart Airport (EDDS) runway 25: threshold and true heading from OSM (way 164016757, node 10710079299),
     // threshold ground 359.9 m NHN from LGL DGM1 (+ geoid 48.4). Planes come in from the east over the faded
@@ -251,7 +268,39 @@ export const REGIONS: Record<string, Region> = {
     // the restored tower): tower roof centre and height from LGL LoD2 (56 m tower, roof 346.4 m ellipsoid);
     // ~5 m across in reality, drawn 8 m so it reads on the map; turning slowly
     signs: [{ lat: 48.783379, lon: 9.182763, h: 346.4, diameterM: 8, mastM: 1.5, rpm: 6 }],
+    // place names: the 23 Stadtbezirke (admin_level 9) and sights at their OSM positions (2026-11-30)
+    labels: {
+      districts: { level: "9", in: "Stuttgart" },
+      // drawn in this order: the first of two colliding labels stays
+      sights: [
+        ["Fernsehturm", 48.75576, 9.19017], ["Hauptbahnhof", 48.78561, 9.1834], ["Neues Schloss", 48.7781, 9.1814],
+        ["Schlossplatz", 48.77852, 9.17985], ["Mercedes-Benz Museum", 48.7882, 9.23399],
+        ["Porsche Museum", 48.83425, 9.15268], ["MHPArena", 48.79225, 9.23209], ["Cannstatter Wasen", 48.79694, 9.21737],
+        ["Wilhelma", 48.80586, 9.20268], ["Flughafen", 48.69, 9.194], ["Messe Stuttgart", 48.69382, 9.18713],
+        ["Schloss Ludwigsburg", 48.90008, 9.19592], ["Rathaus", 48.77475, 9.17793], ["Stiftskirche", 48.7767, 9.17791],
+        ["Altes Schloss", 48.77701, 9.17943], ["Marktplatz", 48.77516, 9.17843], ["Königsbau", 48.77907, 9.1784],
+        ["Kunstmuseum", 48.77831, 9.17757], ["Landtag", 48.77861, 9.18347], ["Staatsoper", 48.77957, 9.18457],
+        ["Schauspielhaus", 48.78076, 9.18461], ["Staatsgalerie", 48.78019, 9.18706], ["Musikhochschule", 48.77829, 9.18616],
+        ["Markthalle", 48.77615, 9.17934], ["Liederhalle", 48.77953, 9.16932], ["Rotebühlbau", 48.77473, 9.16918],
+        ["Feuersee", 48.773, 9.16497], ["Linden-Museum", 48.78274, 9.16999],
+        ["Universität Stuttgart (Stadtmitte)", 48.7823, 9.1748], ["Hochschule für Technik", 48.78015, 9.17239],
+        ["Katharinenhospital", 48.78333, 9.17199], ["Olgahospital", 48.78453, 9.17211],
+        ["Diakonie-Klinikum", 48.78151, 9.16379], ["Stadtbibliothek", 48.79017, 9.18311], ["Milaneo", 48.79112, 9.18316],
+        ["Karlshöhe", 48.76715, 9.16484], ["Marienhospital", 48.76165, 9.16341],
+        ["Birkenkopf „Monte Scherbelino“", 48.76537, 9.13148], ["Höhenpark Killesberg", 48.80535, 9.17165],
+        ["Weissenhofsiedlung", 48.80064, 9.1769], ["Kunstakademie", 48.80017, 9.17435], ["Pragfriedhof", 48.79608, 9.18618],
+        ["Robert-Bosch-Krankenhaus", 48.81412, 9.18652], ["Rosensteinpark", 48.80311, 9.19872],
+        ["Karl-Olga-Krankenhaus", 48.78962, 9.20412], ["Straßenbahnwelt", 48.79919, 9.21866],
+        ["Lutherkirche", 48.80426, 9.22396], ["Krankenhaus Bad Cannstatt", 48.81061, 9.23716],
+        ["Max-Eyth-See", 48.83412, 9.21488], ["Grabkapelle Württemberg", 48.78204, 9.26874],
+        ["Schloss Solitude", 48.78663, 9.08411], ["Bärensee", 48.76146, 9.08867],
+        ["Universität Stuttgart (Vaihingen)", 48.74548, 9.10555], ["Hochschule der Medien", 48.74171, 9.10122],
+        ["SI-Centrum", 48.724, 9.1635], ["Universität Hohenheim", 48.71247, 9.21389],
+        ["Klinikum Ludwigsburg", 48.89847, 9.2033], ["Klinikum Esslingen", 48.7377, 9.32647],
+      ],
+    },
     osmExtract: "https://download.geofabrik.de/europe/germany/baden-wuerttemberg/stuttgart-regbez-latest.osm.pbf",
+    avif: { quality: 56, effort: 2 }, // ~8× faster encodes, same PSNR as the default (export.ts)
     geoidM: 48.4, // EGM2008 at Schlossplatz (GeographicLib GeoidEval: 48.373 m)
     groundH: 300, // Kessel floor ~245 m NHN + geoid
     heightBase: 250, // valley ~250 m, Fernsehturm top ~750 m ellipsoid: 150…805 m fits
@@ -259,10 +308,11 @@ export const REGIONS: Record<string, Region> = {
     look: "styled",
     // Stuttgart (OSM relation 62375, Stadtkreis) and the towns around it (admin_level 8): Fellbach, Waiblingen,
     // Remseck am Neckar, Ludwigsburg, Kornwestheim, Korntal-Münchingen, Gerlingen, Ditzingen, Böblingen,
-    // Sindelfingen, Leonberg, Esslingen am Neckar, Ostfildern, Filderstadt, Leinfelden-Echterdingen;
+    // Sindelfingen, Leonberg, Esslingen am Neckar, Ostfildern, Denkendorf, Neuhausen auf den Fildern, Filderstadt,
+    // Leinfelden-Echterdingen;
     // plus a box over Stuttgart Airport (EDDS) and the Messe, which straddle the borders
     outline: {
-      relations: [62375, 401692, 401697, 405291, 405292, 405293, 405811, 405812, 405817, 722090, 722092, 722150, 2792882, 2793022, 2796535, 2796536],
+      relations: [62375, 401692, 401697, 405291, 405292, 405293, 405811, 405812, 405817, 722090, 722092, 722150, 2792882, 2793020, 2793022, 2796535, 2796536, 2796537],
       add: [[48.672, 9.17, 48.712, 9.262]],
     },
   },
@@ -307,6 +357,7 @@ export const REGIONS: Record<string, Region> = {
     geoidM: 46.06, // EGM2008 at Trg bana Jelačića (PROJ cs2cs EPSG:4326+3855 -> 4979: 46.057 m)
     groundH: 166, // Lower Town ~120 m a.s.l. + geoid
     heightBase: 200, // Sava ~105 m a.s.l. (151 m ellipsoid) … foothills + towers below ~700 m a.s.l.: 100…755 m fits
+    style: "zagreb",
     sources: "zg3d",
     // the 17 city districts (OSM admin_level 9, see municipalities) plus a box over Zagreb Airport (Velika Gorica)
     outline: {
@@ -322,7 +373,7 @@ export const REGIONS: Record<string, Region> = {
     origin: { lat: 49.98236, lon: 20.06018, h: 0 }, // Rynek Górny (centre of its OSM pedestrian area)
     headingDeg: 330, // looks NNW: north near the top, 30° to the old town's N–S / E–W streets; the A4 and Kraków at the back
     country: "Poland",
-    municipalities: ["Wieliczka"],
+    municipalities: ["Wieliczka", "Kraków"],
     credits: [
       "Map data © OpenStreetMap contributors · Opracowano na podstawie materiałów państwowego zasobu geodezyjnego i kartograficznego (GUGiK)",
       "Buildings: GUGiK 3D models, BDOT10k, OSM · Roofs: GUGiK orthophoto · Terrain: GUGiK NMT, Copernicus DEM © DLR, Airbus DS · Trees: GUGiK NMPT",
@@ -336,6 +387,9 @@ export const REGIONS: Record<string, Region> = {
     teryt: ["1219", "1261"], // powiat wielicki; Kraków (across the A4, in the ring around the town)
     look: "styled",
     style: "poland",
+    // MPK Kraków's trams and the trains of Koleje Małopolskie and PKP (trains.ts mpkConsist); lines 62, 64 and 69
+    // run at night only; SKA, S and K lines are the agglomeration and regional lines, the rest single trains
+    rail: { stock: "mpk", tramInterval: 10, night: ["62", "64", "69"], mainline: { line: "^(SKA|S|K)\\d", every: 30, single: 240 } },
     effects: { fly: true, clouds: true, search: true },
     life: {
       vehicles: "detailed",
@@ -345,12 +399,84 @@ export const REGIONS: Record<string, Region> = {
         { name: "parking autokarowy, ul. Daniłowicza", at: [49.98425, 20.054817], heading: 0.8, row: 76, count: 7, step: 4.3 },
         { name: "Parking 1 Wieliczka", at: [49.98483, 20.053309], heading: 138.3, row: 180.8, count: 4, step: 6 },
       ],
-      pigeons: [{ name: "Rynek Górny", at: [49.982359, 20.060181], r: 18, count: 26 }], // the paved square, 54 × 52 m
+      pigeons: [
+        { name: "Rynek Górny", at: [49.982359, 20.060181], r: 18, count: 26 }, // the paved square, 54 × 52 m
+        // Kraków's Rynek Główny, round the Cloth Hall
+        { name: "Rynek Główny, Mickiewicz monument", at: [50.06165, 19.93825], r: 18, count: 22 },
+        { name: "Rynek Główny, north of the Cloth Hall", at: [50.06215, 19.93715], r: 16, count: 16 },
+        { name: "Rynek Główny, west side", at: [50.06185, 19.9364], r: 16, count: 14 },
+        { name: "Rynek Główny, by St Adalbert's", at: [50.06105, 19.93715], r: 14, count: 12 },
+      ],
+      // Kraków's dorożki: the living street round Rynek Główny (OSM ways 234875262 + 1173052547), south corner first
+      carriages: {
+        count: 4,
+        loop: [
+          [50.060428, 19.937656], [50.060471, 19.937666], [50.06051, 19.937681], [50.060552, 19.937707],
+          [50.060647, 19.937783], [50.06076, 19.937874], [50.060805, 19.93791], [50.060941, 19.938022],
+          [50.061093, 19.938147], [50.061293, 19.938313], [50.061456, 19.938439], [50.061615, 19.938551],
+          [50.062013, 19.938882], [50.062323, 19.937974], [50.062684, 19.936909], [50.062013, 19.936319],
+          [50.0614, 19.935769], [50.061084, 19.936708], [50.060976, 19.937009], [50.060928, 19.937125],
+          [50.060889, 19.937205], [50.060857, 19.937261], [50.060828, 19.937305], [50.060762, 19.937405],
+          [50.060696, 19.937487], [50.060648, 19.937529], [50.0606, 19.937569], [50.06056, 19.937596],
+          [50.060513, 19.937624], [50.06047, 19.937641],
+        ],
+      },
     },
     // gmina Wieliczka (OSM relation 2662713, admin_level 7: the town and its villages) and Kraków (449696,
     // north of the A4), cut further by the areas: the town (relation 2751961) and the A4 stay clear of the
     // faded edge, the villages and Kraków's edge around them fade out
     outline: { relations: [2662713, 449696] },
+  },
+  munich: {
+    title: "Munich",
+    origin: { lat: 48.13723, lon: 11.57551, h: 0 }, // Marienplatz, the Mariensäule (OSM node, historic=memorial)
+    // looks due north: the city as on its maps, the Isar running diagonally up the right side, the Englischer Garten top
+    // right. Compared on the core at 330° (two façades per block, like Zagreb), north-up read better: the Altstadt is
+    // irregular, the gridded Maxvorstadt still reads in 3D by its roofs and south fronts, and the Neues Rathaus shows its
+    // main front. The styled look lights from the viewer's back-left at any heading
+    headingDeg: 0,
+    country: "Germany",
+    // the city (Kreisfreie Stadt, admin_level 6), its 25 Stadtbezirke (admin_level 9) and the municipalities around it
+    // (admin_level 8, with the two unincorporated forests between the city and Grünwald / Pullach), names as tagged
+    municipalities: [
+      "München",
+      "Karlsfeld", "Oberschleißheim", "Garching bei München", "Ismaning", "Unterföhring", "Aschheim", "Feldkirchen", "Haar",
+      "Putzbrunn", "Neubiberg", "Unterhaching", "Perlacher Forst", "Grünwald", "Pullach im Isartal", "Forstenrieder Park",
+      "Neuried", "Planegg", "Gräfelfing", "Germering", "Puchheim", "Gröbenzell", "Olching",
+      "Altstadt-Lehel", "Ludwigsvorstadt-Isarvorstadt", "Maxvorstadt", "Schwabing-West", "Au-Haidhausen", "Sendling",
+      "Sendling-Westpark", "Schwanthalerhöhe", "Neuhausen-Nymphenburg", "Moosach@9", "Milbertshofen-Am Hart",
+      "Schwabing-Freimann", "Bogenhausen", "Berg am Laim", "Trudering-Riem", "Ramersdorf-Perlach",
+      "Obergiesing-Fasangarten", "Untergiesing-Harlaching", "Thalkirchen-Obersendling-Forstenried-Fürstenried-Solln",
+      "Hadern", "Pasing-Obermenzing", "Aubing-Lochhausen-Langwied", "Allach-Untermenzing", "Feldmoching-Hasenbergl", "Laim",
+    ],
+    adminLevels: ["6", "8", "9"],
+    boundariesFrom: "extract",
+    // pigeon flocks (web/src/scripts/sky.ts Pigeons): Marienplatz and Karlsplatz (OSM place=square centroids),
+    // Odeonsplatz (place=square), Viktualienmarkt (the marketplace's centroid)
+    pigeons: [[48.13704, 11.57603], [48.13917, 11.56613], [48.14358, 11.57803], [48.13546, 11.5763]],
+    credits: [
+      // CC BY 4.0: name the source, link the licence (footer), mark the changes
+      "Map data © OpenStreetMap contributors · Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, CC BY 4.0 (verändert)",
+      "Buildings: LoD2 · Terrain: DGM1, Copernicus DEM © DLR, Airbus DS · Trees: Einzelbäume · Old town and Oktoberfest painted with AI",
+    ],
+    osmExtract: "https://download.geofabrik.de/europe/germany/bayern/oberbayern-latest.osm.pbf",
+    geoidM: 45.75, // EGM2008 at the Mariensäule (PROJ grid us_nga_egm08_25, bilinear: 45.752 m)
+    groundH: 565, // Marienplatz ~519 m NHN + geoid
+    // the city lies ~480 m (the Isar in the north) … ~580 m NHN (Forstenried), the Olympiaturm's top ~800 m: 526…846 m
+    // ellipsoid; the height pass's 480…1135 m holds it
+    heightBase: 580,
+    sources: "bayern",
+    look: "styled",
+    style: "munich",
+    // the city (OSM relation 62428, Kreisfreie Stadt München) and every municipality bordering it but Bergkirchen
+    // (farmland touching the city's north-west corner): Karlsfeld, Oberschleißheim, Garching, Ismaning, Unterföhring,
+    // Aschheim, Feldkirchen, Haar, Putzbrunn, Neubiberg, Unterhaching, Perlacher Forst, Grünwald, Pullach, Forstenrieder
+    // Park, Neuried, Planegg, Gräfelfing, Germering, Puchheim, Gröbenzell, Olching. The Allianz Arena, ~1 km inside the
+    // city's northern edge, is clear of the faded edge with them
+    outline: {
+      relations: [62428, 934461, 30973, 30971, 2168245, 2168251, 2168238, 2168242, 543186, 56350, 2168248, 497335, 929703,
+        415806, 415807, 944960, 306684, 318693, 2168243, 933480, 933481, 933494, 933493],
+    },
   },
   agropoli: {
     title: "Agropoli",
@@ -403,6 +529,8 @@ export const CITIES: Record<string, City> = {
   stuttgart: { title: "Stuttgart", region: "stuttgart", center: [48.7784, 9.18], widthM: 3000 },
   zagreb: { title: "Zagreb", region: "zagreb", center: [45.8131, 15.9772], widthM: 3000 },
   wieliczka: { title: "Wieliczka", region: "wieliczka", center: [49.9825, 20.0585], widthM: 2000 },
+  krakow: { title: "Kraków", region: "wieliczka", center: [50.0585, 19.9365], widthM: 1600 },
+  munich: { title: "Munich", region: "munich", center: [48.1420, 11.5800], widthM: 4500 },
   agropoli: { title: "Agropoli", region: "agropoli", center: [40.3515, 14.9885], widthM: 1500 },
 };
 

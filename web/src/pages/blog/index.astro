@@ -1,0 +1,20 @@
+---
+/** /blog: how the isometric city maps are made, and one post per city by its maker. */
+import Page from "../../components/Page.astro";
+import { AUTHORS } from "../../authors.ts";
+import { posts } from "../../posts.ts";
+const all = posts();
+---
+<Page image="/og/pages/blog.jpg" imageAlt="Resources: how the isometric city maps are built" title="Resources · IsometricCity.com" description="How the isometric city maps are built: open data, an orthographic camera, AI painting, and notes from each city's maker.">
+	<h1>Resources</h1>
+	<p class="lede">How the isometric city maps are built, and notes from the people who made each city.</p>
+	<ul class="list">
+		{all.map((p) => (
+			<li>
+				<h2><a href={p.url}>{p.title}</a></h2>
+				<p>{p.description}</p>
+				<p class="meta"><a href={`/authors/${p.author}`}>{AUTHORS[p.author]?.name}</a> · <time datetime={p.date}>{new Date(p.date).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</time></p>
+			</li>
+		))}
+	</ul>
+</Page>

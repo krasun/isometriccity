@@ -1,0 +1,6 @@
+Repaint image 1 as a finished illustrated isometric city map in EXACTLY the style of image 3: crisp 3D blocks with straight vertical walls, every facade drawn with regular window grids, cornices and shopfronts, clean roofs with dormers and chimneys, rounded deciduous tree crowns, soft even daylight. ref1.png is a low-resolution painting of exactly this frame: match its colours and materials building by building, at full detail.
+
+- Keep the geometry EXACTLY: same orthographic camera, framing and scale; the output overlays image 1 pixel-for-pixel. Every building keeps its footprint, height and roof shape, every street and square stays where it is.
+- The large church in the middle is the Frauenkirche: a huge late-Gothic hall church of plain red-brown brick, tall narrow pointed windows with pale stone tracery between brick buttresses, ONE very steep red-brown tile roof over the whole nave, and at its west end two tall square brick towers, each topped by a green copper onion-shaped dome with a small lantern. Draw it with care: it is the city's emblem.
+- Around it: pale plaster blocks in cream, ochre and pastel tones, red and brown clay-tile roofs, pale stone paving on the squares and pedestrian streets with people as tiny specks.
+- No text, labels, logos or names anywhere.

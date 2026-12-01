@@ -16,10 +16,12 @@
     "publish": "tsx src/publish.ts",
     "archive": "tsx src/archive.ts",
     "pull": "tsx src/archive.ts pull",
-    "og": "tsx src/og.ts"
+    "og": "tsx src/og.ts",
+    "og-pages": "tsx src/ogpages.ts"
   },
   "dependencies": {
     "playwright-core": "^1.65.0",
+    "polygon-clipping": "^0.15.7",
     "sharp": "^0.35.5",
     "three": "^0.187.0"
   },

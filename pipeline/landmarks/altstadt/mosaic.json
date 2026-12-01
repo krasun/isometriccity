@@ -1,0 +1,5 @@
+{
+  "frame": [-3426, -4160, 6252, 4168],
+  "grid": [["nw", "ne"], ["sw", "se"]],
+  "landmarks": ["neues-rathaus", "frauenkirche"]
+}

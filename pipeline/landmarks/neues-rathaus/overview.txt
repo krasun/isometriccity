@@ -1,0 +1,7 @@
+Repaint image 1 as a finished illustrated isometric city map in EXACTLY the style of image 3: crisp 3D blocks with straight vertical walls, every facade drawn with regular window grids, cornices and shopfronts, clean roofs with dormers and chimneys, rounded deciduous tree crowns, soft even daylight. ref1.png is a low-resolution painting of exactly this frame: match its colours and materials building by building, at full detail.
+
+- Keep the geometry EXACTLY: same orthographic camera, framing and scale; the output overlays image 1 pixel-for-pixel. Every building keeps its footprint, height and roof shape, every street and square stays where it is.
+- The large building with the tall tower on the north side of the square (Marienplatz) is the Neues Rathaus: neo-Gothic, dark grey-brown limestone and brick, NOT glass. Its long front on the square is richly carved: rows of pointed-arch windows with stone tracery, oriels, arcades at street level, pinnacles, small spires and statues along the eaves and gables; a tall slender tower rising from the middle of the front, ending in an open lantern with a small green copper spire; steep dark grey slate roofs with green copper details; inner courtyards behind. Draw it with care: it is the city's emblem.
+- The square in front is pale stone paving with people as tiny specks and the column with a golden statue in its middle.
+- Around it: pale plaster blocks in cream, ochre and pastel tones, red and brown clay-tile roofs.
+- No text, labels, logos or names anywhere.

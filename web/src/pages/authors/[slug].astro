@@ -1,0 +1,74 @@
+---
+/** /authors/<slug>: one maker: who they are, what they build, their cities and their posts. */
+import Page from "../../components/Page.astro";
+import { AUTHORS, SOCIAL_NAMES } from "../../authors.ts";
+import { posts } from "../../posts.ts";
+
+export function getStaticPaths() {
+  return Object.keys(AUTHORS).map((slug) => ({ params: { slug } }));
+}
+const { slug } = Astro.params as { slug: string };
+const a = AUTHORS[slug], mine = posts().filter((p) => p.author === slug);
+const site = Astro.site ?? Astro.url;
+const social = (Object.keys(SOCIAL_NAMES) as Array<keyof typeof SOCIAL_NAMES>).filter((k) => a.social[k]).map((k) => ({ name: SOCIAL_NAMES[k], href: a.social[k]! }));
+const jsonLd = { "@context": "https://schema.org", "@type": "Person", name: a.name, url: a.url, jobTitle: a.role, description: a.bio[0],
+  image: new URL(`/authors/${slug}.jpg`, site).href, sameAs: social.map((s) => s.href),
+  mainEntityOfPage: new URL(`/authors/${slug}`, site).href };
+// visits to the maker's own sites say where they came from
+const ref = (href: string) => {
+  const u = new URL(href);
+  if (/(^|\.)(x\.com|bsky\.app|github\.com|linkedin\.com)$/.test(u.hostname)) return href;
+  u.searchParams.set("utm_source", "isometriccity.com"); u.searchParams.set("utm_medium", "referral");
+  u.searchParams.set("utm_campaign", "made-by"); u.searchParams.set("utm_content", `author-${slug}`);
+  return u.href;
+};
+// a project's text with its [label](url) links
+const parts = (text: string) => text.split(/(\[[^\]]+\]\([^)]+\))/).map((t) => {
+  const m = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(t);
+  return m ? { label: m[1], href: ref(m[2]) } : { label: t };
+});
+const cities = a.cities.map((c) => c.title).join(", ");
+---
+<Page title={`${a.name} · IsometricCity.com`} description={`${a.name}, ${a.role.charAt(0).toLowerCase()}${a.role.slice(1)}, built the isometric city map of ${cities}.`}
+	image={`/og/pages/authors/${slug}.jpg`} imageAlt={`${a.name}, ${a.role}`} jsonLd={jsonLd}>
+	<div class="profile">
+		<img class="avatar" src={`/authors/${slug}.jpg`} alt={a.name} width="96" height="96" />
+		<div>
+			<h1>{a.name}</h1>
+			<p class="lede">{a.role}</p>
+		</div>
+	</div>
+	<ul class="links">
+		<li><a href={ref(a.url)}>{new URL(a.url).host}</a></li>
+		{social.map((s) => <li><a href={s.href} rel="me noopener">{s.name}</a></li>)}
+	</ul>
+	{a.bio.map((p) => <p>{p}</p>)}
+
+	<h2>Projects</h2>
+	<ul class="projects">
+		{a.projects.map((p) => (
+			<li>{p.url ? <a href={ref(p.url)}>{p.name}</a> : <strong>{p.name}</strong>}<span>{parts(p.text).map((t) => t.href ? <a href={t.href}>{t.label}</a> : t.label)}</span></li>
+		))}
+	</ul>
+
+	<h2>Cities</h2>
+	<ul class="tiles">
+		{a.cities.map((c) => (
+			<li>
+				<a href={c.href ?? `/${c.slug}`} {...(c.href ? { rel: "noopener", target: "_blank" } : {})}>
+					<img src={`/og/${c.slug}.jpg`} alt={`${c.title}, isometric city map`} loading="lazy" width="1200" height="630" />
+					<span>{c.title}{c.href && " ↗"}</span>
+				</a>
+			</li>
+		))}
+	</ul>
+	{/* the pictures are map images: their credit */}
+	<p class="meta">Map data <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>, terrain Copernicus DEM © DLR, Airbus DS;
+		each city's own sources on its map.</p>
+	{mine.length > 0 && (
+		<>
+			<h2>Posts</h2>
+			<ul class="list">{mine.map((p) => <li><h2><a href={p.url}>{p.title}</a></h2><p>{p.description}</p></li>)}</ul>
+		</>
+	)}
+</Page>

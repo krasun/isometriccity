@@ -58,7 +58,15 @@ export function crowns(at: (x: number, y: number) => number, bbox: number[], blo
     if (!top) continue;
     peaks.push({ e: x0 + i + 0.5, n: y0 + j + 0.5, r: 0, h: Math.max(...[k, k - 1, k + 1, k - nx, k + nx].map((q) => chm[q])) });
   }
-  // radius: ~0.3 × height, at most 70 % of the way to the nearest neighbour, 1.5–8 m
+  return crownRadii(peaks);
+}
+
+/**
+ * Crown radii for tree tops (projected metres, height known): ~0.3 × height, at most 70 % of the way to the
+ * nearest neighbour, 1.5–8 m. Sets `r` in place and returns the same array (a tree inventory with positions and
+ * heights only, like Bavaria's Einzelbäume, gets its crowns the same way as the surface model's peaks).
+ */
+export function crownRadii(peaks: Crown[]): Crown[] {
   const cell = new Map<string, Crown[]>();
   const key = (e: number, n: number) => `${Math.floor(e / 10)}_${Math.floor(n / 10)}`;
   for (const p of peaks) { const k = key(p.e, p.n); (cell.get(k) ?? cell.set(k, []).get(k)!).push(p); }

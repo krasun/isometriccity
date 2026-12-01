@@ -1,7 +1,8 @@
 // @ts-check
-import { createReadStream, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'astro/config';
+import sitemap from '@astrojs/sitemap';
 import { HOSTING } from '../pipeline/src/hosting.ts';
 import { CITIES } from '../pipeline/src/places.ts';
 
@@ -83,9 +84,37 @@ const devServerUrl = () => ({
 	},
 });
 
+/**
+ * Images per page for the sitemap (Google image extension): each city's social card, each post's cover
+ * (its frontmatter `image` and `imageAlt`). @astrojs/sitemap lists the pages themselves from the build.
+ */
+const BLOG = fileURLToPath(new URL('./src/pages/blog/', import.meta.url));
+function sitemapImages() {
+	/** @type {Record<string, Array<{ url: string; caption: string }>>} */
+	const byPath = { '/': [{ url: '/og/index.jpg', caption: 'Isometric city maps from open data' }] };
+	for (const [slug, c] of Object.entries(CITIES)) byPath[`/${slug}`] = [{ url: `/og/${slug}.jpg`, caption: `${c.title}, isometric city map` }];
+	for (const f of readdirSync(BLOG).filter((f) => f.endsWith('.md'))) {
+		const fm = readFileSync(BLOG + f, 'utf8').match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
+		const get = (/** @type {string} */ k) => fm.match(new RegExp(`^${k}:\\s*(.+)$`, 'm'))?.[1].trim();
+		const image = get('image');
+		if (image) byPath[`/blog/${f.replace(/\.md$/, '')}`] = [{ url: image, caption: get('imageAlt') ?? '' }];
+	}
+	return byPath;
+}
+
 // https://astro.build/config
 export default defineConfig({
-	integrations: [cityRedirects(), devServerUrl()],
+	integrations: [cityRedirects(), devServerUrl(), sitemap({
+		filter: (page) => !/\/404\/?$/.test(page),
+		// every built page, plus its images (absolute URLs on the site's domain)
+		serialize(item) {
+			// no trailing slash, as the pages' canonical links
+			const path = new URL(item.url).pathname.replace(/(.)\/$/, '$1'), url = new URL(path, item.url).href;
+			const images = sitemapImages()[path];
+			return images ? { ...item, url, img: images.map((i) => ({ url: new URL(i.url, item.url).href, caption: i.caption })) } : { ...item, url };
+		},
+	})],
+	devToolbar: { enabled: false }, // nothing in it for a full-screen map; it covered the credits
 	site: process.env.SITE_DOMAIN ? `https://${process.env.SITE_DOMAIN}` : undefined,
 	vite: {
 		// the browser has no process.env: bake the tile origin into the viewer

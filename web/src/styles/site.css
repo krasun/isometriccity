@@ -1,0 +1,37 @@
+/*
+ * The text pages' look: the home page (body.home) and the resources and author pages (body.page).
+ * Scoped to those body classes: this file also ends up in the map pages' bundle, which keep their own look.
+ */
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+
+:root { --bg: #0e0f12; --card: #17191e; --line: #262932; --line-hover: #3a3f4b; --text: #e6e6e6; --muted: #9aa0aa; --link: #8ab4ff;
+	--sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif; --mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+html:has(body.home), html:has(body.page), body.home, body.page {
+	margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); -webkit-font-smoothing: antialiased;
+	-webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+/* content width: the card grid, or a column of text */
+body.home { --w: 1160px; }
+body.page { --w: 720px; }
+:is(.home, .page) a { color: var(--link); text-decoration: none; }
+:is(.home, .page) a:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* links are blue everywhere (headings that link, like post titles and names in lists, keep the text colour) */
+/* top bar: the name on the left, the links on the right */
+:is(.home, .page) .bar { position: sticky; top: 0; z-index: 10; border-bottom: 1px solid var(--line);
+	background: rgba(14, 15, 18, 0.8); backdrop-filter: saturate(1.5) blur(12px); -webkit-backdrop-filter: saturate(1.5) blur(12px); }
+:is(.home, .page) .bar nav { display: flex; align-items: center; gap: 24px; height: 64px; max-width: var(--w); margin: 0 auto;
+	padding: 0 max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); font-size: 14px; }
+:is(.home, .page) .bar a { color: var(--link); }
+:is(.home, .page) .bar a.name { color: var(--text); font-weight: 600; font-size: 15px; letter-spacing: -0.02em; margin-right: auto; }
+:is(.home, .page) .bar a[aria-current="page"] { text-decoration: underline; text-underline-offset: 6px; text-decoration-thickness: 1px; }
+
+:is(.home, .page) h1 { font-weight: 600; letter-spacing: -0.045em; line-height: 1.1; text-wrap: balance; }
+:is(.home, .page) h2 { font-weight: 600; letter-spacing: -0.025em; }
+:is(.home, .page) .mono { font-family: var(--mono); font-size: 13px; letter-spacing: 0; }
+
+:is(.home, .page) > footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+:is(.home, .page) > footer .in { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 24px; max-width: var(--w); margin: 0 auto;
+	padding: 24px max(16px, env(safe-area-inset-right)) calc(32px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+

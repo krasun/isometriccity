@@ -112,6 +112,58 @@ export const AREAS: Record<string, Area> = {
    *  the faded map edge (up to ~640 m wide) falls on the villages and Kraków, not on the town; north to past
    *  the A4 (50.000–50.018 N). */
   "wieliczka-town": { title: "Wieliczka", region: "wieliczka", bbox: [49.965, 19.994, 50.024, 20.098] },
+  /** Kraków test patch: the Barbican and Rynek Główny south past Wawel to the Vistula's far bank (~2.2 × 2.6 km), so
+   *  Wawel stays clear of the faded map edge. */
+  "krakow-test": { title: "Kraków · Old Town and Wawel", region: "wieliczka", bbox: [50.0445, 19.9195, 50.0675, 19.9505] },
+  // The whole of Kraków (OSM relation 449696: 49.967–50.126 N, 19.792–20.217 E) in a grid of 5 × 3 boxes of ~50 km²
+  // (≈ 7.1 × 7.2 km), overlapping ~1 km; places.ts `outline` trims them to the city (and the gmina Wieliczka).
+  "krakow-south-1": { title: "Kraków · Tyniec", region: "wieliczka", bbox: [49.962, 19.785, 50.027, 19.885] },
+  "krakow-south-2": { title: "Kraków · Łagiewniki · Kurdwanów", region: "wieliczka", bbox: [49.962, 19.870, 50.027, 19.970] },
+  "krakow-south-3": { title: "Kraków · Prokocim · Bieżanów", region: "wieliczka", bbox: [49.962, 19.955, 50.027, 20.055] },
+  "krakow-south-4": { title: "Kraków · Rybitwy · Przewóz", region: "wieliczka", bbox: [49.962, 20.040, 50.027, 20.140] },
+  "krakow-south-5": { title: "Kraków · Branice (south)", region: "wieliczka", bbox: [49.962, 20.125, 50.027, 20.225] },
+  "krakow-mid-1": { title: "Kraków · Zwierzyniec · Bielany · Las Wolski", region: "wieliczka", bbox: [50.017, 19.785, 50.082, 19.885] },
+  "krakow-mid-2": { title: "Kraków · Old Town · Kazimierz · Podgórze", region: "wieliczka", bbox: [50.017, 19.870, 50.082, 19.970] },
+  "krakow-mid-3": { title: "Kraków · Grzegórzki · Czyżyny · Płaszów", region: "wieliczka", bbox: [50.017, 19.955, 50.082, 20.055] },
+  "krakow-mid-4": { title: "Kraków · Nowa Huta", region: "wieliczka", bbox: [50.017, 20.040, 50.082, 20.140] },
+  "krakow-mid-5": { title: "Kraków · Branice · Kościelniki", region: "wieliczka", bbox: [50.017, 20.125, 50.082, 20.225] },
+  "krakow-north-1": { title: "Kraków · Bronowice · Mydlniki", region: "wieliczka", bbox: [50.072, 19.785, 50.137, 19.885] },
+  "krakow-north-2": { title: "Kraków · Krowodrza · Prądnik Biały", region: "wieliczka", bbox: [50.072, 19.870, 50.137, 19.970] },
+  "krakow-north-3": { title: "Kraków · Prądnik Czerwony · Mistrzejowice", region: "wieliczka", bbox: [50.072, 19.955, 50.137, 20.055] },
+  "krakow-north-4": { title: "Kraków · Bieńczyce · Wzgórza Krzesławickie", region: "wieliczka", bbox: [50.072, 20.040, 50.137, 20.140] },
+  "krakow-north-5": { title: "Kraków · Grębałów · Wadów", region: "wieliczka", bbox: [50.072, 20.125, 50.137, 20.225] },
+  /** Munich test patch: Marienplatz and the Neues Rathaus, the Frauenkirche, Karlsplatz (Stachus), Viktualienmarkt, the
+   *  Hofbräuhaus, the Residenz's south front and Odeonsplatz (~1.3 × 1.3 km). */
+  marienplatz: { title: "Marienplatz · Frauenkirche · Viktualienmarkt", region: "munich", bbox: [48.1325, 11.5655, 48.1445, 11.5845] },
+  // The city (OSM relation 62428: 48.062–48.248 N, 11.361–11.723 E) in boxes of ≤ ~85 km² (≤ ~10 km tall: the 1.5 m
+  // terrain grid), overlapping ≥ 1 km; places.ts `outline` trims them to the city. Columns 11.355 | 11.44–11.47 | 11.52–
+  // 11.535 | 11.62–11.635 | 11.73 E, rows 48.057 | 48.105–48.117 | 48.163–48.175 | 48.252 N; the south-west box holds
+  // no city (its edge runs at ~11.465 E there): it is munich-south-west-2 below, for the towns.
+  /** Altstadt, Lehel, Maxvorstadt, Ludwigsvorstadt, Schwanthalerhöhe, Au, Haidhausen, the Englischer Garten's south. */
+  "munich-core": { title: "Altstadt · Maxvorstadt · Haidhausen", region: "munich", bbox: [48.105, 11.52, 48.175, 11.635] },
+  "munich-west": { title: "Pasing · Aubing · Obermenzing", region: "munich", bbox: [48.105, 11.355, 48.175, 11.47] },
+  "munich-mid-west": { title: "Laim · Neuhausen · Nymphenburg", region: "munich", bbox: [48.105, 11.455, 48.175, 11.535] },
+  "munich-east": { title: "Bogenhausen · Berg am Laim · Trudering · Riem", region: "munich", bbox: [48.105, 11.62, 48.175, 11.73] },
+  "munich-south-west": { title: "Hadern · Forstenried · Solln", region: "munich", bbox: [48.057, 11.44, 48.117, 11.535] },
+  "munich-south": { title: "Sendling · Thalkirchen · Giesing · Harlaching", region: "munich", bbox: [48.057, 11.52, 48.117, 11.635] },
+  "munich-south-east": { title: "Ramersdorf · Perlach", region: "munich", bbox: [48.057, 11.62, 48.117, 11.73] },
+  "munich-north-west": { title: "Lochhausen · Langwied · Allach · Untermenzing", region: "munich", bbox: [48.163, 11.355, 48.252, 11.47] },
+  "munich-north-mid-west": { title: "Moosach · Feldmoching · Hasenbergl", region: "munich", bbox: [48.163, 11.455, 48.252, 11.535] },
+  "munich-north": { title: "Schwabing · Milbertshofen · Freimann", region: "munich", bbox: [48.163, 11.52, 48.252, 11.635] },
+  "munich-north-east": { title: "Johanneskirchen · Daglfing · Englschalking", region: "munich", bbox: [48.163, 11.62, 48.252, 11.73] },
+  // The municipalities around the city (places.ts outline: 48.009–48.281 N, 11.283–11.760 E): a ring of boxes round the
+  // ones above, ≤ ~10 km tall, overlapping them ≥ 1 km; the outline trims them.
+  "munich-south-west-2": { title: "Planegg · Gräfelfing · Neuried", region: "munich", bbox: [48.057, 11.355, 48.117, 11.455] },
+  "metro-north-1": { title: "Karlsfeld · Oberschleißheim (west)", region: "munich", bbox: [48.240, 11.42, 48.285, 11.535] },
+  "metro-north-2": { title: "Oberschleißheim · Garching bei München", region: "munich", bbox: [48.240, 11.52, 48.285, 11.645] },
+  "metro-north-3": { title: "Ismaning", region: "munich", bbox: [48.240, 11.63, 48.285, 11.77] },
+  "metro-east-1": { title: "Haar · Putzbrunn · Feldkirchen", region: "munich", bbox: [48.040, 11.72, 48.150, 11.77] },
+  "metro-east-2": { title: "Aschheim · Ismaning (south)", region: "munich", bbox: [48.140, 11.72, 48.250, 11.77] },
+  "metro-south-1": { title: "Forstenrieder Park · Neuried", region: "munich", bbox: [48.005, 11.38, 48.067, 11.49] },
+  "metro-south-2": { title: "Pullach im Isartal · Grünwald · Perlacher Forst", region: "munich", bbox: [48.005, 11.48, 48.067, 11.60] },
+  "metro-south-3": { title: "Unterhaching · Neubiberg · Putzbrunn", region: "munich", bbox: [48.005, 11.59, 48.067, 11.735] },
+  "metro-west-1": { title: "Germering · Puchheim", region: "munich", bbox: [48.100, 11.275, 48.175, 11.37] },
+  "metro-west-2": { title: "Gröbenzell · Olching", region: "munich", bbox: [48.165, 11.275, 48.245, 11.37] },
   ...Object.fromEntries(MINE_LEVELS.map((id) => [`wieliczka-mine-${id}`, { title: `Salt mine · level ${id}`, region: "wieliczka", bbox: MINE_BBOX, mine: id }])),
   /** the first level on Hondius's 1645 plan (mine.ts build1645) */
   "wieliczka-mine-1645": { title: "Salt mine · level I in 1645", region: "wieliczka", bbox: MINE_BBOX, mine: "1645" },

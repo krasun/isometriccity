@@ -1,0 +1,104 @@
+---
+/** A plain text page (blog, authors): no map, no viewer script, just HTML and a little CSS. */
+import Bar from "./Bar.astro";
+import "../styles/site.css";
+interface Props { title: string; description: string; image?: string; imageAlt?: string; type?: "website" | "article"; jsonLd?: object; wide?: boolean }
+const { title, description, image = "/og/index.jpg", imageAlt = "Isometric city map from open data", type = "website", jsonLd, wide = false } = Astro.props;
+const site = Astro.site ?? Astro.url;
+const pageUrl = new URL(Astro.url.pathname.replace(/(.)\/$/, "$1"), site).href, ogImage = new URL(image, site).href;
+---
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<link rel="icon" href="/favicon.ico" sizes="48x48" />
+		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="theme-color" content="#0e0f12" />
+		<meta name="color-scheme" content="dark" />
+		<title>{title}</title>
+		<meta name="description" content={description} />
+		<link rel="canonical" href={pageUrl} />
+		<meta property="og:type" content={type} />
+		<meta property="og:site_name" content="IsometricCity.com" />
+		<meta property="og:title" content={title} />
+		<meta property="og:description" content={description} />
+		<meta property="og:url" content={pageUrl} />
+		<meta property="og:image" content={ogImage} />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta property="og:image:alt" content={imageAlt} />
+		<meta name="twitter:card" content="summary_large_image" />
+		{jsonLd && <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}
+		{!import.meta.env.DEV && <script is:inline defer src="/p/s.js" id="pianjs" data-hit-endpoint="/p/v" data-event-endpoint="/p/e" data-session-endpoint="/p/k"></script>}
+	</head>
+	<body class="page" style={wide ? "--w: 960px" : undefined}>
+		<Bar />
+		<main><slot /></main>
+		<style is:global>
+			/* only on the text pages (body.page): this bundle can land on other pages too */
+			.page main { max-width: var(--w); margin: 0 auto; padding: 56px max(16px, env(safe-area-inset-right)) 72px max(16px, env(safe-area-inset-left));
+				line-height: 1.7; font-size: 16px; }
+			.page main p, .page main li { color: #c9ccd2; }
+			.page h1 { font-size: clamp(32px, 6vw, 48px); margin: 0 0 12px; }
+			.page h2 { font-size: 24px; line-height: 1.3; margin: 48px 0 12px; }
+			.page main strong { color: var(--text); font-weight: 600; }
+			.page .meta, .page .muted { color: var(--muted); font-size: 14px; }
+			.page .meta { font-family: var(--mono); font-size: 13px; }
+			.page .lede { font-size: 18px; color: var(--muted); margin: 0 0 8px; }
+			.page img, .page svg { max-width: 100%; height: auto; }
+			.page figure { margin: 32px 0; }
+			.page figure img { display: block; width: 100%; border-radius: 12px; border: 1px solid var(--line); }
+			.page figcaption { color: var(--muted); font-size: 13px; margin-top: 10px; }
+			/* the licence credit of a map image without the map's own credit bar in it */
+			.page figcaption .credit { font-family: var(--mono); font-size: 11px; }
+			.page pre { padding: 16px 20px; border-radius: 12px; border: 1px solid var(--line); background: var(--card) !important; overflow-x: auto;
+				font-size: 13px; line-height: 1.7; }
+			.page code { font-family: var(--mono); font-size: 0.875em; }
+			.page :not(pre) > code { background: var(--card); border: 1px solid var(--line); padding: 1px 6px; border-radius: 6px; color: var(--text); }
+			.page table { border-collapse: collapse; width: 100%; font-size: 14px; display: block; overflow-x: auto; margin: 24px 0;
+				border: 1px solid var(--line); border-radius: 12px; }
+			.page th, .page td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; color: #c9ccd2; }
+			.page th { color: var(--muted); font-weight: 500; font-size: 13px; background: var(--card); }
+			.page tr:last-child td { border-bottom: 0; }
+			/* lists of posts and people: rows with a hairline between them */
+			.page .list { list-style: none; padding: 0; margin: 32px 0 0; border-top: 1px solid var(--line); }
+			.page .list > li { padding: 20px 0; border-bottom: 1px solid var(--line); }
+			.page .list h2 { font-size: 18px; margin: 0 0 6px; letter-spacing: -0.02em; }
+			.page .list h2 a { color: var(--text); }
+			.page .list p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.6; }
+			.page .list .meta { margin-top: 8px; }
+			/* a maker's cities: their pictures with the name on a dark fade, as on the home page */
+			/* people: a card per author on /authors, the profile head on their page */
+			.page .avatar { border-radius: 50%; object-fit: cover; background: var(--card); border: 1px solid var(--line); flex: none; }
+			.page .people { list-style: none; padding: 0; margin: 32px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+			.page .people a { display: flex; gap: 14px; align-items: center; height: 100%; box-sizing: border-box; padding: 16px; border: 1px solid var(--line);
+				border-radius: 12px; background: var(--card); color: var(--text); transition: border-color 0.15s; }
+			.page .people a:hover { border-color: var(--line-hover); text-decoration: none; }
+			.page .people .who { display: flex; flex-direction: column; gap: 2px; min-width: 0; line-height: 1.45; }
+			.page .people strong { font-weight: 600; letter-spacing: -0.02em; color: var(--text); }
+			.page .people .role { color: var(--muted); font-size: 14px; text-wrap: balance; }
+			.page .people .mono { color: var(--muted); font-size: 12px; margin-top: 6px; }
+			.page .profile { display: flex; gap: 20px; align-items: center; }
+			.page .profile h1 { margin: 0 0 4px; }
+			.page .profile .lede { margin: 0; }
+			.page .links { list-style: none; padding: 0; margin: 20px 0 8px; display: flex; flex-wrap: wrap; gap: 8px; }
+			.page .links a { display: inline-block; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; font-size: 14px; }
+			.page .links a:hover { border-color: var(--line-hover); text-decoration: none; }
+			.page .projects { list-style: none; padding: 0; margin: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+			.page .projects li { display: flex; gap: 16px; padding: 12px 16px; border-bottom: 1px solid var(--line); font-size: 15px; }
+			.page .projects li:last-child { border-bottom: 0; }
+			.page .projects li > :first-child { flex: 0 0 11em; font-weight: 500; }
+			.page .projects span { color: var(--muted); }
+			@media (max-width: 560px) { .page .projects li { flex-direction: column; gap: 2px; } .page .projects li > :first-child { flex: none; } }
+			.page .tiles { list-style: none; padding: 0; margin: 16px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 16px; }
+			.page .tiles a { position: relative; display: block; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; transition: border-color 0.15s; }
+			.page .tiles a:hover { border-color: var(--line-hover); text-decoration: none; }
+			/* the social card, cropped past its baked-in title and credits (as the home page does without a preview) */
+			.page .tiles img { display: block; width: 100%; aspect-ratio: 5 / 4; object-fit: cover; object-position: 100% 50%;
+				transform: scale(1.45); transform-origin: 75% 45%; }
+			.page .tiles span { position: absolute; left: 0; right: 0; bottom: 0; padding: 32px 14px 10px; color: #fff; font-weight: 600; letter-spacing: -0.02em;
+				background: linear-gradient(to bottom, rgba(14, 15, 18, 0), rgba(14, 15, 18, 0.88)); }
+		</style>
+	</body>
+</html>

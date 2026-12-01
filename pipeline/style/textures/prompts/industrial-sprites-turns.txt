@@ -1,0 +1,18 @@
+ref: style/textures/prompts/ref-camera.png
+ref: style/textures/construction-sprites-turns.png
+ref: ../data/derived/stuttgart-north-east/windows-ai-industry/15_24.png
+
+A SPRITE SHEET of the vehicles of a German industrial estate, each one in FOUR DIRECTIONS, for an isometric city map. Outline weight, shading and style must match ref2.png EXACTLY (an existing sheet of the map's construction vehicles, drawn in the same way); ref3.png is a painting of an industrial estate showing the kinds of trucks at its loading docks (take only the kinds of vehicles from it, NOT its painting style).
+Camera: the same as ref1.png and ref2.png: orthographic, NO perspective, tilted 45° down; the sun from the upper left in every drawing (shading does NOT rotate with the vehicle).
+Scale: 8 pixels per metre, exactly as in ref2.png.
+
+One ROW per vehicle, four drawings per row, the vehicle turned 0°, 90°, 180° and 270° about its vertical axis (seen from above: facing lower right, lower left, upper left, upper right):
+1. an articulated lorry: a white tractor unit pulling a white curtain-sider semi-trailer with grey roof (16.5 m long in all, 2.55 m wide, 4 m tall)
+2. the same semi-trailer alone, parked without its tractor, standing on its landing legs (13.6 m long)
+3. a box truck with a white box body and blue cab (about 8 m long, 3.5 m tall)
+4. a white delivery van (about 6 m long, high roof)
+5. a yellow forklift (about 3.5 m long with its forks) carrying one loaded euro pallet on its forks
+
+Each drawing separate with clear empty space (at least 40 px) around it, every drawing WHOLE (nothing cut off by the image edge). Each casts only a small soft contact shadow directly beneath itself.
+BACKGROUND: everything that is not an object is perfectly flat pure magenta #FF00FF: no shading, texture, shadows beyond the contact shadow, gradients, ground plane or outlines on it, and a sharp edge between each object and the magenta. No text, no labels, no numbers.
+Output: one 2048x2048 image.

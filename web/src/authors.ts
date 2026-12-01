@@ -1,0 +1,146 @@
+/**
+ * The people who made the cities: /authors and /authors/<slug>, "Made by" on the cards and maps. A post names its
+ * author by slug (frontmatter `author`, posts.ts). Profiles follow what each person says on their own site;
+ * photos are in web/public/authors/<slug>.jpg (256², from their GitHub profile or site).
+ */
+export interface Author {
+  name: string;
+  /** their own site */
+  url: string;
+  /** one line under the name */
+  role: string;
+  /** a few short paragraphs about them */
+  bio: string[];
+  /** profiles elsewhere, shown in this order */
+  social: Partial<Record<"x" | "bluesky" | "github" | "linkedin", string>>;
+  /** what they build and run now, the most active first */
+  /** `text` may hold [label](url) links */
+  projects: Array<{ name: string; url?: string; text: string }>;
+  /** cities on this site (/<slug>) and elsewhere (href) */
+  cities: Array<{ slug: string; title: string; href?: string }>;
+}
+
+export const SOCIAL_NAMES = { x: "X", bluesky: "Bluesky", github: "GitHub", linkedin: "LinkedIn" } as const;
+
+export const AUTHORS: Record<string, Author> = {
+  "dmytro-krasun": {
+    name: "Dmytro Krasun", url: "https://dmytrokrasun.com",
+    role: "Software engineer and founder of ScreenshotOne",
+    bio: [
+      "Dmytro builds and runs software products. His main business is ScreenshotOne, a screenshot API for developers and AI agents used by more than a thousand paying businesses.",
+      "Around it he runs a few smaller tools and guides about Open Graph cards and Puppeteer, and a lab of side projects, this map among them. He writes about building a business and talks about it on podcasts.",
+    ],
+    social: { x: "https://x.com/DmytroKrasun", bluesky: "https://bsky.app/profile/dmytrokrasun.com", github: "https://github.com/krasun", linkedin: "https://www.linkedin.com/in/dmytrokrasun/" },
+    projects: [
+      { name: "ScreenshotOne", url: "https://screenshotone.com", text: "One of [the best screenshot APIs](https://screenshotapis.com/) for developers and AI agents." },
+      { name: "Open Graph Examples", url: "https://opengraphexamples.com/", text: "Advice and tools for better social cards." },
+      { name: "Open Graph Debugger", url: "https://opengraphdebug.com", text: "Validate your Open Graph tags." },
+      { name: "Puppeteer Guide", url: "https://puppeteer.guide", text: "A guide to the Puppeteer library." },
+      { name: "Is Software Solved", url: "https://issoftwaresolved.com/", text: "How ready AI is to do software work." },
+      { name: "Shops Gallery", url: "https://shops.gallery/", text: "An inspiration gallery of ecommerce website designs." },
+    ],
+    cities: [{ slug: "tel-aviv-yafo", title: "Tel Aviv-Yafo" }],
+  },
+  "lukas-hermann": {
+    name: "Lukas Hermann", url: "https://lukashermann.dev/",
+    role: "Founder of Stagetimer and Rundown Studio",
+    bio: [
+      "Lukas is an entrepreneur and full-stack developer in Stuttgart. He runs two bootstrapped, profitable products for event production: Stagetimer, a remote-controlled countdown timer for presenters, and Rundown Studio, real-time rundown software for show callers and broadcast teams.",
+      "Before working on his own he was a product owner at Seervision and a frontend developer at Laserhub. He writes, in English and German, about bootstrapping SaaS and running a company in Germany.",
+    ],
+    social: { x: "https://x.com/_lhermann", github: "https://github.com/lhermann", linkedin: "https://www.linkedin.com/in/lukas-hermann/" },
+    projects: [
+      { name: "Stagetimer", url: "https://stagetimer.io/", text: "Countdown timers for events, controlled remotely." },
+      { name: "Rundown Studio", url: "https://rundownstudio.app/", text: "Real-time rundowns for show callers and producers." },
+    ],
+    cities: [{ slug: "stuttgart", title: "Stuttgart" }],
+  },
+  "andrej-simunaj": {
+    name: "Andrej Šimunaj", url: "https://zeropointstudio.io",
+    role: "Founder and CEO of Zero Point Studio",
+    bio: [
+      "Andrej founded Zero Point Studio, an AI product studio and engineering agency. He has more than 20 years in software and has founded four companies.",
+      "The studio builds and runs its own products, among them TranscriptAPI, which serves YouTube transcripts to thousands of developers, and builds custom AI systems for other companies.",
+    ],
+    social: { x: "https://x.com/scheemunai", linkedin: "https://www.linkedin.com/in/andrejsimunaj/" },
+    projects: [
+      { name: "Zero Point Studio", url: "https://zeropointstudio.io", text: "AI product studio and engineering agency." },
+      { name: "TranscriptAPI", url: "https://transcriptapi.com", text: "YouTube transcript and search API." },
+      { name: "Cascady", url: "https://cascady.ai", text: "Visual AI workflow canvas for creative teams." },
+      { name: "CRHQ", url: "https://crhq.ai", text: "Deployment platform for autonomous AI agents." },
+    ],
+    cities: [{ slug: "zagreb", title: "Zagreb" }],
+  },
+  "maciek-chmura": {
+    name: "Maciek Chmura", url: "https://maciek.cloud/",
+    role: "Senior software engineer",
+    bio: [
+      "Maciek trained and worked as an architect before he switched to code in 2016. He builds web software for startups and large companies, from small proofs of concept to moving old frontends to modern stacks.",
+      "He is a senior software engineer at Exadel, working on React and Next.js apps for cloud and server management, and builds small apps of his own on the side.",
+    ],
+    social: { x: "https://x.com/maciekChmura", github: "https://github.com/maciekChmura", linkedin: "https://www.linkedin.com/in/maciekchmura/" },
+    projects: [
+      { name: "WhisperNotes", text: "Record and summarize your notes." },
+      { name: "JobPins", text: "A job board on a map." },
+    ],
+    cities: [{ slug: "wieliczka", title: "Wieliczka" }],
+  },
+  "piotr-kulpinski": {
+    name: "Piotr Kulpiński", url: "https://kulpinski.dev",
+    role: "Solo founder and software engineer",
+    bio: [
+      "Piotr builds software products and runs them end to end from Kraków, mostly directories and SaaS tools, after more than 15 years in agencies and product teams. He builds in public and writes about what he learns.",
+      "Most of his time goes into Highseat, cookieless web analytics that ties revenue to the source that brought it. He also runs OpenAlternative, a directory of open source alternatives, and Dirstarter, the boilerplate behind many indie directories.",
+    ],
+    social: { x: "https://x.com/piotrkulpinski", bluesky: "https://bsky.app/profile/kulpinski.dev", github: "https://github.com/piotrkulpinski" },
+    projects: [
+      { name: "Highseat", url: "https://highseat.com", text: "Cookieless web analytics with revenue by source." },
+      { name: "OpenAlternative", url: "https://openalternative.co", text: "Open source alternatives to proprietary software." },
+      { name: "Dirstarter", url: "https://dirstarter.com", text: "Boilerplate for directory sites." },
+      { name: "EuroAlternative", url: "https://euroalternative.eu", text: "European alternatives to big tech." },
+    ],
+    cities: [{ slug: "krakow", title: "Kraków" }],
+  },
+  "anthony-simon": {
+    name: "Anthony Simon", url: "https://anthonynsimon.com",
+    role: "Founder of GetDeploying",
+    bio: [
+      "Anthony runs GetDeploying, a site for comparing cloud providers and GPUs, along with RecodeQR and UseWebhook.",
+      "Previously he bootstrapped Panelbear, a web analytics tool acquired by Cronitor, where he joined as a late co-founder, and led search at Stylight. In open source he created bild, an image library for Go, and Traduora, a translation platform.",
+    ],
+    social: { x: "https://x.com/anthonynsimon", github: "https://github.com/anthonynsimon" },
+    projects: [
+      { name: "GetDeploying", url: "https://getdeploying.com", text: "Compare cloud providers and GPUs." },
+      { name: "RecodeQR", url: "https://recodeqr.com", text: "QR codes you can track and edit." },
+      { name: "UseWebhook", url: "https://usewebhook.com", text: "Test webhooks from your browser." },
+    ],
+    cities: [{ slug: "munich", title: "Munich" }],
+  },
+  "jan-tursky": {
+    name: "Ján Turský", url: "https://jantursky.com/",
+    role: "Senior software engineer, mobile and web",
+    bio: [
+      "Ján is a senior software engineer in Bratislava who has built mobile and web apps since 2012: Kotlin, TypeScript, React and React Native, hardware integrations and AI model APIs, with more than 20 apps on Google Play.",
+      "He was VP at REEF and has worked for O2, Ubian and Rádio Expres. His own products include LoupeKit, AddonHive and PodcastToTranscript. He built Bratislava with this project and hosts it on his own site.",
+    ],
+    social: { github: "https://github.com/jantursky/", linkedin: "https://www.linkedin.com/in/jantursky/" },
+    projects: [
+      { name: "LoupeKit", url: "https://loupekit.com/", text: "Browser panel for tech stacks, design tokens and AI-written code." },
+      { name: "AddonHive", url: "https://addonhive.com/", text: "Add-ons for e-shop admins." },
+      { name: "PodcastToTranscript", url: "https://podcasttotranscript.com/", text: "Podcast episodes as transcripts, summaries and chapters." },
+    ],
+    cities: [{ slug: "bratislava", title: "Bratislava", href: "https://bratislava.jantursky.com/" }],
+  },
+  "gaetano-chiriaco": {
+    name: "Gaetano Chiriaco", url: "https://github.com/gaetanochiriaco",
+    role: "",
+    bio: [],
+    social: { github: "https://github.com/gaetanochiriaco" },
+    projects: [],
+    cities: [{ slug: "agropoli", title: "Agropoli" }],
+  },
+};
+
+/** the makers of a city, by city slug */
+export const cityAuthors = (city: string) =>
+  Object.entries(AUTHORS).filter(([, a]) => a.cities.some((c) => c.slug === city)).map(([slug, a]) => ({ slug, ...a }));
