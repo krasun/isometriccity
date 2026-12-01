@@ -3,7 +3,7 @@
   "fixes": [
     {
       "where": "Stadio Comunale \"Raffaele Guariglia\" (way 146983059): running track round the football pitch way 1050821236",
-      "evidence": "",
+      "evidence": "local knowledge of the stadium: a blue tartan athletics track round the pitch (not yet checked against an open orthophoto); OSM has no leisure=track there",
       "add": "relation/-1",
       "tags": {
         "leisure": "track",
