@@ -50,7 +50,7 @@ export interface StylePreset {
    *  vegetation drawn with a speckle, embankments as hachures, field ditches (page/ground.ts). */
   landCover: boolean;
   /** A seaside town's props (townprops.ts): moored boats, lido umbrellas, scogliere blocks, shop fronts, civic signs and
-   *  flags, park benches and flowerbeds, graves, market stalls, grandstand crowds, lungomare palms. */
+   *  flags, park benches and flowerbeds, market stalls, grandstand crowds, lungomare palms. */
   townProps: boolean;
   /** Trees of several lobes, species shapes (birches, poplars, willows, spruces, pines, thujas…) and foliage
    *  shading (page/trees.ts); false: one lumpy ball per broadleaf crown. */
@@ -303,25 +303,25 @@ export const STYLES = {
     roofDetail: true,
     bigRoofs: false,
     flatRoofDetail: false,
-    insetWindows: false,
-    wholeWindows: false,
-    constructionSites: false,
-    pitchMarkings: false,
+    insetWindows: true,
+    wholeWindows: true,
+    constructionSites: true,
+    pitchMarkings: true,
     greenhouses: false,
     concreteYards: false,
     industrialYards: false,
     crops: false,
     softGrass: false,
-    graves: false,
+    graves: true,
     gardens: false,
-    pathInk: false,
-    treeShadow: null,
+    pathInk: true,
+    treeShadow: { alpha: 0.6, blur: 0.4 },
     solarRoofs: 0.06, // an old coastal town: a few panels and solar water heaters, not every fifth roof
     repaint: false,
     realView: { castShadow: [0.56, 0.58, 0.68] }, // warm Mediterranean shade
     ink: { strength: 0.9, from: 0.2, to: 0.75, ao: 0.55 },
-    creaseInk: 0,
-    eavesShadow: false,
+    creaseInk: 0.55,
+    eavesShadow: true,
     sawtoothRoofs: 0,
     roofFloor: 0,
   },

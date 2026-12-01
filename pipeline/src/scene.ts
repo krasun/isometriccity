@@ -1401,7 +1401,7 @@ for (const pl of PLACED) {
   dropCrowns((p) => Math.hypot(p[0] - c[0], p[1] - c[1]) < pl.clear);
   console.log(`  landmark ${pl.name}: ${note}`);
 }
-// preset townProps (townprops.ts): boats, lido umbrellas, scogliere, park benches and flowerbeds, graves, market
+// preset townProps (townprops.ts): boats, lido umbrellas, scogliere, park benches and flowerbeds, market
 // stalls, grandstands, shop fronts, civic signs and flags; the region's spots: quays, the market, playgrounds,
 // curved roofs, the lungomare's palms
 if (STYLED && styleOf(region.style).townProps && existsSync(join(raw, "osm-town.json"))) {
@@ -1415,7 +1415,7 @@ if (STYLED && styleOf(region.style).townProps && existsSync(join(raw, "osm-town.
     if (!host) continue;
     for (let i = meshes.length - 1; i >= 0; i--) { const m = meshes[i] as Mesh; if (m.footprint?.length && inside(centre(m.footprint), host.footprint)) meshes.splice(i, 1); }
     const eaves = host.base + Math.max(3, host.height - d.rise);
-    meshes.push(...vault(host.footprint, host.base, eaves, d.rise, d.open, [0.9, 0.87, 0.8], d.roof ?? [0.66, 0.67, 0.68]).map(fromPiece));
+    pushAll(meshes, vault(host.footprint, host.base, eaves, d.rise, d.open, [0.9, 0.87, 0.8], d.roof ?? [0.66, 0.67, 0.68]).map(fromPiece));
   }
   // piers, pontoons and quays are mapped as cadastre buildings too: they are flat concrete strips, so no walls
   const wet = overWater(feats);
@@ -1465,7 +1465,7 @@ if (STYLED && styleOf(region.style).townProps && existsSync(join(raw, "osm-town.
   // grandstands are terraces of fans, not boxes: their footprints and crowns go
   for (let i = meshes.length - 1; i >= 0; i--) { const m = meshes[i] as Mesh; if (m.footprint?.length && stands.some((r) => inside(centre(m.footprint), r))) meshes.splice(i, 1); }
   dropCrowns((p) => stands.some((r) => inside(p, r)));
-  meshes.push(...sink.pieces().map(fromPiece));
+  pushAll(meshes, sink.pieces().map(fromPiece));
   let palms = 0;
   for (const [x, y, r, h] of LUNGOMARE_PALMS) {
     const tree = trees.find((t) => Math.hypot(t[0] - x, t[1] - y) < 3);

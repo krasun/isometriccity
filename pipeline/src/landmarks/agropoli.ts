@@ -174,7 +174,7 @@ export const SPOTS = {
   bareRoofs: [[40.34976, 14.99681]] as Array<[number, number]>,
   /** buildings with no balconies (lat, lon, radius m): the castle */
   noBalconies: [[40.35338, 14.98826, 90]] as Array<[number, number, number]>,
-  /** the stadium's football pitch (OSM way 146983059): blue running track around it, and a second stand opposite the mapped one */
+  /** the Stadio Guariglia (OSM way 146983059): a second stand opposite the mapped one (its blue track: osm-fixes/agropoli.json) */
   stadium: [40.34094, 14.99991] as [number, number],
   /** where the centre of that second stand stands */
   standTwin: [40.34084, 14.99924] as [number, number],

@@ -17,7 +17,6 @@
  *         data/derived/<area>/ground/height.bin    Float32 ENU "up" of the ground per grid node
  *         data/derived/<area>/ground/features.json drawable features in ENU (see Feature)
  */
-import { trackRings } from "./athletics.ts";
 import { TOWN_SPOTS } from "./landmarks.ts";
 import { railBeds } from "./railbeds.ts";
 import { bridgeEnds, carried, isBridge, type GraphWay } from "./bridges.ts";
@@ -315,6 +314,7 @@ function footballField(t: Record<string, string>, ring: P2[]) {
   return area / (R.L * R.W) > 0.85;
 }
 function trackKind(t: Record<string, string>): string {
+  if (LAND_COVER && t.colour === "blue") return "bluetrack"; // preset landCover: Agropoli's blue tartan
   const s = t.surface ?? "";
   if (/^(sand|dirt|earth|ground|unpaved|compacted|clay)$/.test(s)) return "sand";
   if (/^(gravel|fine_gravel|pebblestone)$/.test(s)) return "gravel";
@@ -492,7 +492,7 @@ for (const el of osm.elements) {
   if (CROPS && t.landuse === "vineyard") vineland.push(r[0]); // the vineyard stays under its fields (tracks, margins)
   features.push(k === "farm" || k === "meadow" ? { k, r, v: fieldShade(t, el.id) }
     : k === "pitch" && PITCH_MARKINGS && t.leisure === "pitch" && (/(^|;)\s*soccer\s*(;|$)/.test(t.sport ?? "") || footballField(t, r[0])) ? { k, r, v: 1 }
-    : k === "track" && PITCH_MARKINGS && r.length >= 2 && !/cycling|horse|equestrian|motor|karting|dog/.test(t.sport ?? "") ? { k, r, v: 1 } // a running track round an infield: lanes
+    : (k === "track" || k === "bluetrack") && PITCH_MARKINGS && r.length >= 2 && !/cycling|horse|equestrian|motor|karting|dog/.test(t.sport ?? "") ? { k, r, v: 1 } // a running track round an infield: lanes
     : k === "pitch" && PITCH_MARKINGS && t.leisure === "pitch" && /(^|;)\s*tennis\s*(;|$)/.test(t.sport ?? "") ? { k, r, v: 2, ...(t.surface ? { s: t.surface } : {}), g: courtLayout(r).map((x) => Math.round(x * 1000) / 1000) } : { k, r });
   if (k === "water" || k === "wastewater") water.push({ r, river: /^(river|canal|stream|rapids)$/.test(t.water ?? "") || t.waterway === "riverbank" });
 }
@@ -570,13 +570,6 @@ if (LAND_COVER) {
   const beds = railBeds(features.filter((f) => f.k === "rail" && !f.y && !f.b && f.l).map((f) => f.l!));
   for (const r of beds) features.push({ k: "railbed", r: [r] });
   console.log(`  rail yard: ${beds.length} ballast patches`);
-  const stadium = TOWN_SPOTS[area.region]?.stadium;
-  if (stadium) {
-    const [sx, sy] = toEnu(stadium[1], stadium[0]);
-    const pitch = features.filter((f) => f.k === "pitch" && f.r?.[0].length === 5).map((f) => f.r![0])
-      .sort((a, b) => Math.hypot(a[0][0] - sx, a[0][1] - sy) - Math.hypot(b[0][0] - sx, b[0][1] - sy))[0];
-    if (pitch) features.push({ k: "bluetrack", r: trackRings(pitch) });
-  }
 }
 // Preset landCover: the open cover corrects the mapped ground and adds what it lacks (cached: slow to compute)
 if (LAND_COVER) {

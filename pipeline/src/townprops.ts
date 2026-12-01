@@ -1,7 +1,7 @@
 /**
  * A seaside town's props (preset townProps), placed from the ground features and osm-town.json (ENU):
  * boats moored along the pontoons, lido umbrellas in rows on the beaches, limestone blocks packed over the
- * scogliere, benches in the parks, graves, market stalls, terraces of fans on the grandstands,
+ * scogliere, benches in the parks, market stalls, terraces of fans on the grandstands,
  * shop fronts with awnings on the facades, signs, flags and ambulances at public buildings.
  *
  * Models are triangles in one colour each (`Tri`); `PieceSink` gathers them into one piece per 100 m cell and colour.
@@ -308,17 +308,6 @@ export function townProps(c: TownContext, tri: Tri): { counts: Record<string, nu
       n("park bench");
     }
   }, c.box);
-  // cemetery: rows of marble graves between the chapels (2.4 × 3.4 m plots, about 2 in 3 taken)
-  for (const f of c.feats) if (f.k === "cemetery" && f.r) {
-    const a = longestEdge(f.r[0]);
-    grid(f.r, a, 2.4, 3.4, (p, i, j) => {
-      if (hash(i * 5, j * 11 + Math.round(p[0])) > 0.66 || c.built(p[0], p[1])) return;
-      const P = frame(p[0], p[1], c.ground(p[0], p[1]), a + Math.PI / 2), marble = ["#ece8df", "#d9d4c8", "#c9c3b6"].map(rgb)[Math.floor(hash(j, i * 3) * 3)];
-      box(tri, P, -1, 1, -0.45, 0.45, -0.3, 0.3, marble);
-      box(tri, P, 0.85, 1.05, -0.4, 0.4, 0.3, 1.0, marble);
-      n("grave");
-    }, c.box);
-  }
   // market day: rows of stalls (5 m along, 9 m across: aisles between), its car bays free
   if (c.market) {
     const { ring, free: [px, py, pr] } = c.market, a = longestEdge(ring);

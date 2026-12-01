@@ -512,7 +512,18 @@ export const REGIONS: Record<string, Region> = {
       ]],
       fadePx: 700,
     },
-    effects: { search: true, guide: true },
+    effects: { search: true, guide: true, edgeClouds: true },
+    avif: { quality: 56, effort: 2 }, // ~8× faster encodes, same PSNR as the default (export.ts)
+    // place names at their OSM positions (the guide's landmarks); drawn in this order: the first of two colliding labels stays
+    labels: {
+      sights: [
+        ["Castello Aragonese", 40.35338, 14.98826], ["Borgo Medievale", 40.35333, 14.9865], ["Porta Monumentale", 40.35263, 14.98621],
+        ["Piazza Vittorio Veneto", 40.3504, 14.9899], ["Porto", 40.3518, 14.9835], ["Faro", 40.35494, 14.98697],
+        ["Lungomare San Marco", 40.3631, 15.0002], ["Scoglio di Trentova", 40.34588, 14.97163],
+        ["Stadio Raffaele Guariglia", 40.34094, 14.99991], ["Santi Pietro e Paolo", 40.3532, 14.98718],
+        ["Santa Maria delle Grazie", 40.34974, 14.99069], ["Scoglio di San Francesco", 40.349767, 14.977364],
+      ],
+    },
     life: {
       walkers: [
         { name: "Piazza Vittorio Veneto", path: [[40.3504, 14.9899]], r: 60 },

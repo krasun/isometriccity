@@ -377,9 +377,9 @@ export function drawGround(
       ctx.restore();
     }
     if (k === "pitch" && f.v === 1) { ctx.save(); ctx.clip("evenodd"); pitchMarks(ctx, f.r![0]); ctx.restore(); goalShadows(ctx, pitchGoals(f.r![0]), SHADOW_DIR); }
-    else if (k === "track" && f.v === 1) { ctx.save(); ctx.clip("evenodd"); trackLanes(ctx, f.r!); ctx.restore(); }
+    else if ((k === "track" || k === "bluetrack") && f.v === 1) { ctx.save(); ctx.clip("evenodd"); trackLanes(ctx, f.r!); ctx.restore(); }
     else if (k === "pitch" && f.v === 2) { ctx.save(); ctx.clip("evenodd"); tennisMarks(ctx, f.r!, f.s, f.g ?? courtLayout(f.r!), SHADOW_DIR); ctx.restore(); }
-    else if (k === "pitch") { ctx.lineWidth = 0.25; ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.stroke(); if (cover) footballLines(ctx, f.r![0]); }
+    else if (k === "pitch") { ctx.lineWidth = 0.25; ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.stroke(); }
     if ((k === "parking" || k === "pitch") && styled && pathInk) inkedEdge(f.r!); // lots, pitches and courts: ink and inner shadow
     if (k === "vineyard" && vineTextured()) { // preset crops: the vineyard as one vine field, rows down its fall line (ground.ts f.p)
       drawCrop(ctx, { k: "crop", r: [f.r![0]], v: CROPS.indexOf("vines"), p: f.p ?? Math.PI / 2, n: 0 }, [x0, y0, x1, y1], null, SHADOW_DIR);
@@ -920,34 +920,6 @@ function offset(l: P2[], d: number): P2[] {
     const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
     return [p[0] - (dy / L) * d, p[1] + (dx / L) * d];
   });
-}
-
-/** Football markings inside a full-size rectangular pitch (80+ m long), scaled from a 105 × 68 m pitch. */
-function footballLines(ctx: CanvasRenderingContext2D, r: P2[]) {
-  if (r.length !== 5) return;
-  const e = [0, 1].map((i) => Math.hypot(r[i + 1][0] - r[i][0], r[i + 1][1] - r[i][1])), long = e[0] >= e[1] ? 0 : 1, L = e[long], W = e[1 - long];
-  if (L >= 30 && L < 80 && W / L > 0.6 && W / L < 0.95) { // a small pitch: halfway line and centre circle
-    const m = (v: number): P2 => [r[long][0] + (r[long + 1][0] - r[long][0]) * 0.5 + (r[(long + 3) % 4][0] - r[long][0]) * v, r[long][1] + (r[long + 1][1] - r[long][1]) * 0.5 + (r[(long + 3) % 4][1] - r[long][1]) * v];
-    ctx.save(); ctx.lineWidth = 0.2; ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.beginPath(); ctx.moveTo(...m(0)); ctx.lineTo(...m(1));
-    const c = m(0.5); ctx.moveTo(c[0] + W * 0.14, c[1]); ctx.arc(c[0], c[1], W * 0.14, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
-    return;
-  }
-  if (L < 80 || W / L < 0.5 || W / L > 0.8) return;
-  const [a, b, d] = [r[long], r[long + 1], r[(long + 3) % 4]], ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L;
-  const side = Math.sign((d[0] - a[0]) * -uy + (d[1] - a[1]) * ux) || 1, vx = -uy * side, vy = ux * side;
-  const sx = L / 105, sy = W / 68, at = (u: number, v: number): P2 => [a[0] + ux * u * sx + vx * v * sy, a[1] + uy * u * sx + vy * v * sy];
-  ctx.save(); ctx.lineWidth = 0.15 * Math.max(sx, sy); ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.beginPath();
-  const rect = (u0: number, u1: number, v0: number, v1: number) => { ctx.moveTo(...at(u0, v0)); for (const q of [[u1, v0], [u1, v1], [u0, v1]]) ctx.lineTo(...at(q[0], q[1])); ctx.closePath(); };
-  ctx.moveTo(...at(52.5, 0)); ctx.lineTo(...at(52.5, 68));
-  for (const [u0, u1] of [[0, 16.5], [105, 88.5]]) { rect(u0, u1, 13.85, 54.15); rect(u0, u0 + (u1 - u0) / 3, 24.85, 43.15); }
-  ctx.stroke();
-  ctx.beginPath(); // centre circle and the arcs outside the boxes: drawn as ellipses in the pitch frame
-  const ell = (u: number, v: number, rr: number, a0: number, a1: number) => {
-    for (let t = a0; t <= a1; t += 0.1) { const q = at(u + rr * Math.cos(t), v + rr * Math.sin(t)); t === a0 ? ctx.moveTo(...q) : ctx.lineTo(...q); }
-  };
-  ell(52.5, 34, 9.15, 0, Math.PI * 2);
-  ell(11, 34, 9.15, -0.93, 0.93); ell(94, 34, 9.15, Math.PI - 0.93, Math.PI + 0.93);
-  ctx.stroke(); ctx.restore();
 }
 
 /** The smallest rectangle round a ring (one side on a hull edge): centre, unit long axis, length, width. */
