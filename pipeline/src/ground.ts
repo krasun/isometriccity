@@ -392,6 +392,10 @@ const features: Feature[] = [];
 const water: Array<{ r: P2[][]; river: boolean }> = [];
 /** undeclared OSM farmland rings (preset crops): fields from the ALKIS parcels inside them, below */
 const farmland: P2[][] = [];
+/** OSM vineyard rings (preset crops): their ALKIS parcels without a FIONA field become vine fields too, below */
+const vineland: P2[][] = [];
+/** those vine fields: rows down the fall line, with the FIONA vines (below) */
+const osmVines: Feature[] = [];
 const coast: P2[][] = [];
 /** road node id -> how many road ways use it (2+ = junction), widest road there */
 const nodeUse = new Map<number, { n: number; w: number; foot: boolean; y: number; k: string; p?: boolean }>();
@@ -485,6 +489,7 @@ for (const el of osm.elements) {
   if (!r.length) continue;
   // preset crops: FIONA draws the declared fields over the farmland; what it leaves (margins, tracks, undeclared land) is grass
   if (CROPS && k === "farm" && t.landuse === "farmland") { features.push({ k: "meadow", r }); farmland.push(r[0]); continue; }
+  if (CROPS && t.landuse === "vineyard") vineland.push(r[0]); // the vineyard stays under its fields (tracks, margins)
   features.push(k === "farm" || k === "meadow" ? { k, r, v: fieldShade(t, el.id) }
     : k === "pitch" && PITCH_MARKINGS && t.leisure === "pitch" && (/(^|;)\s*soccer\s*(;|$)/.test(t.sport ?? "") || footballField(t, r[0])) ? { k, r, v: 1 }
     : k === "track" && PITCH_MARKINGS && r.length >= 2 && !/cycling|horse|equestrian|motor|karting|dog/.test(t.sport ?? "") ? { k, r, v: 1 } // a running track round an infield: lanes
@@ -1127,25 +1132,26 @@ if (GARDENS) {
 // so fields end at the tracks. Württemberg's inherited strips are 10–20 m wide; one farmer works several side by side,
 // so neighbouring parcels of similar direction merge into one field 50–150 m across its rows, one crop each
 // (STRIP_CROPS). Parcels under a FIONA field are left to it. Without parcels: strips along the farmland's long side.
-if (CROPS && farmland.length) {
+if (CROPS && (farmland.length || vineland.length)) {
   let nf = 0, np = 0;
   if (existsSync(parcelsFile(name))) {
     const bbox = (r: P2[]) => [Math.min(...r.map((p) => p[0])), Math.min(...r.map((p) => p[1])), Math.max(...r.map((p) => p[0])), Math.max(...r.map((p) => p[1]))];
     const within = (rs: P2[][]) => { const bs = rs.map(bbox); return (c: P2) => rs.some((f, i) => c[0] >= bs[i][0] && c[0] <= bs[i][2] && c[1] >= bs[i][1] && c[1] <= bs[i][3] && inRing(c, f)); };
-    const inFarm = within(farmland);
+    const inFarm = within(farmland), inVine = within(vineland);
     const fiona = existsSync(fieldsFile(name)) ? (readJson(fieldsFile(name)) as Fields).fields.map(([, flat]) => { const q: P2[] = []; for (let i = 0; i < flat.length; i += 2) q.push(toEnu(flat[i], flat[i + 1])); return q; }) : [];
     const inFiona = within(fiona);
-    type Lot = { id: string; r: P2[]; a: number; A: number; c: P2; g: number };
+    type Lot = { id: string; r: P2[]; a: number; A: number; c: P2; g: number; vine: boolean };
     const lots: Lot[] = [];
     for (const [id, , flat] of readJson(parcelsFile(name)).parcels as Array<[string, number, number[]]>) {
       const ring: P2[] = [];
       for (let i = 0; i < flat.length; i += 2) ring.push(toEnu(flat[i], flat[i + 1]));
       let A = 0, P = 0, cx = 0, cy = 0;
       ring.forEach(([x, y], i) => { const [u, v] = ring[(i + 1) % ring.length], c = x * v - u * y; A += c; cx += (x + u) * c; cy += (y + v) * c; P += Math.hypot(u - x, v - y); });
-      if (Math.abs(A) / 2 < 300 || Math.abs(A) / P < 3) continue; // tiny, or a track (thin: 2·area/perimeter < 6 m)
-      const c: P2 = [cx / (3 * A), cy / (3 * A)];
-      if (!inFarm(c) || inFiona(c)) continue;
-      lots.push({ id, r: ring, a: longSide(simplifyRing(ring, 0.3)), A: Math.abs(A) / 2, c, g: -1 });
+      const c: P2 = [cx / (3 * A), cy / (3 * A)], vine = inVine(c);
+      // tiny, or a track (thin: 2·area/perimeter < 6 m); vineyard parcels are often narrow strips: < 80 m², < 3.6 m
+      if (Math.abs(A) / 2 < (vine ? 80 : 300) || Math.abs(A) / P < (vine ? 1.8 : 3)) continue;
+      if (!(vine || inFarm(c)) || inFiona(c)) continue;
+      lots.push({ id, r: ring, a: longSide(simplifyRing(ring, 0.3)), A: Math.abs(A) / 2, c, g: -1, vine });
     }
     // neighbours: parcels sharing a vertex (ALKIS parcels share their corners exactly)
     const byVertex = new Map<string, number[]>(), vk = ([x, y]: P2) => `${Math.round(x * 2)},${Math.round(y * 2)}`;
@@ -1159,7 +1165,7 @@ if (CROPS && farmland.length) {
       let t0 = Math.min(...lots[seed].r.map(tOf)), t1 = Math.max(...lots[seed].r.map(tOf));
       const g = [seed], q = [seed]; lots[seed].g = groups.length;
       while (q.length) for (const j of nbrs[q.shift()!]) {
-        const l = lots[j]; if (l.g >= 0 || Math.abs(Math.sin(l.a - a)) > 0.26) continue; // within 15° of the seed's rows
+        const l = lots[j]; if (l.g >= 0 || l.vine !== lots[seed].vine || Math.abs(Math.sin(l.a - a)) > 0.26) continue; // within 15° of the seed's rows
         const u0 = Math.min(t0, ...l.r.map(tOf)), u1 = Math.max(t1, ...l.r.map(tOf));
         if (u1 - u0 > width) continue;
         t0 = u0; t1 = u1; l.g = groups.length; g.push(j); q.push(j);
@@ -1169,18 +1175,20 @@ if (CROPS && farmland.length) {
     for (const g of groups) {
       const head = lots[g[0]];
       const u = g.length === 1 ? [[head.r]] : (() => { const ps = g.map((i) => [lots[i].r] as polygonClipping.Polygon); return polygonClipping.union(ps[0], ...ps.slice(1)) as P2[][][]; })();
-      let k = hid(head.id, 2), crop = STRIP_CROPS[0][0];
-      for (const [cr, share] of STRIP_CROPS) { if (k < share) { crop = cr; break; } k -= share; }
+      let k = hid(head.id, 2), crop: (typeof CROP_NAMES)[number] = head.vine ? "vines" : STRIP_CROPS[0][0];
+      if (!head.vine) for (const [cr, share] of STRIP_CROPS) { if (k < share) { crop = cr; break; } k -= share; }
       for (const poly of u) {
         const r = simplifyRing(poly[0].slice(0, poly[0][0][0] === poly[0][poly[0].length - 1][0] && poly[0][0][1] === poly[0][poly[0].length - 1][1] ? -1 : undefined), 0.3);
         if (r.length < 4) continue;
-        features.push({ k: "crop", r: [r.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100] as P2)], v: CROP_NAMES.indexOf(crop), p: Math.round(longSide(r) * 1000) / 1000, n: Math.floor(hid(head.id, 3) * 100) }); // machines too: parcels under a FIONA field were left to it
+        const f: Feature = { k: "crop", r: [r.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100] as P2)], v: CROP_NAMES.indexOf(crop), p: Math.round(longSide(r) * 1000) / 1000, n: Math.floor(hid(head.id, 3) * 100) }; // machines too: parcels under a FIONA field were left to it
+        features.push(f);
+        if (head.vine) osmVines.push(f);
         nf++;
       }
     }
     np = lots.length;
   } else for (const r of farmland) { const st = farmStrips(r); features.push(...st); nf += st.length; }
-  console.log(`  undeclared farmland: ${farmland.length} areas, ${np} parcels -> ${nf} fields`);
+  console.log(`  undeclared farmland: ${farmland.length} areas, ${np} parcels -> ${nf} fields (${osmVines.length} vine fields in ${vineland.length} OSM vineyards)`);
 }
 // farm fields by crop (FIONA): over the OSM farmland, rows along each field's long side, vines down the fall line
 if (CROPS && existsSync(fieldsFile(name))) {
@@ -1206,6 +1214,13 @@ if (CROPS && existsSync(fieldsFile(name))) {
     features.push(f);
     if (CROP_NAMES[v] === "vines") vines.push({ f, c: [r.reduce((q, p) => q + p[0], 0) / r.length, r.reduce((q, p) => q + p[1], 0) / r.length], w: Math.abs(r.reduce((q, p, i) => { const o = r[(i + 1) % r.length]; return q + p[0] * o[1] - o[0] * p[1]; }, 0)) / 2, a });
     n++;
+  }
+  // the OSM vineyards themselves (under their fields: the strips no field covers): rows down their fall line
+  for (const f of features) if (f.k === "vineyard" && f.r?.[0]) { const a = fallLine(f.r[0], at); if (a !== null) f.p = Math.round(a * 1000) / 1000; }
+  for (const f of osmVines) { // the OSM vineyards' own fields: down the fall line like FIONA's
+    const r = f.r![0], a = fallLine(r, at) ?? f.p!;
+    f.p = Math.round(a * 1000) / 1000;
+    vines.push({ f, c: [r.reduce((q, p) => q + p[0], 0) / r.length, r.reduce((q, p) => q + p[1], 0) / r.length], w: Math.abs(r.reduce((q, p, i) => { const o = r[(i + 1) % r.length]; return q + p[0] * o[1] - o[0] * p[1]; }, 0)) / 2, a });
   }
   // neighbouring vine parcels whose fall lines differ by a few degrees beat against each other (moiré): rows take the
   // area-weighted mean direction of the vines within 60 m (doubled angles: a row has no direction), snapped to 4°

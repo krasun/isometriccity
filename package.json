@@ -11,6 +11,7 @@
     "scene": "npm -w pipeline run scene --",
     "ground": "npm -w pipeline run ground --",
     "render": "npm -w pipeline run render --",
+    "rebuild": "npm -w pipeline run rebuild --",
     "paint": "npm -w pipeline run paint --",
     "landmark": "npm -w pipeline run landmark --",
     "export": "npm -w pipeline run export --",

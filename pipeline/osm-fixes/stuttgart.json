@@ -1,0 +1,26 @@
+{
+  "about": "Local OSM fixes for the Stuttgart region, applied after every fetch (pipeline/src/osmfix.ts). Each one checked against an open orthophoto; send them upstream to openstreetmap.org and drop them here once OSM has them.",
+  "fixes": [
+    {
+      "where": "TB Untertürkheim tennis courts, Württembergstraße 123, Untertürkheim",
+      "evidence": "Stadt Stuttgart orthophoto (CC BY 4.0): red clay courts, not grass",
+      "el": "way/88645269",
+      "tags": { "surface": "clay" }
+    },
+    {
+      "where": "Gehrenwaldstadion, Untertürkheim: running track",
+      "evidence": "Stadt Stuttgart orthophoto: red tartan track round the pitch along the outline of the athletics stadium way 23371098; OSM has no leisure=track",
+      "add": "relation/-1",
+      "tags": { "leisure": "track", "sport": "athletics", "surface": "tartan", "area": "yes" },
+      "outer": "way/23371098",
+      "inner": { "inset": "way/23371098", "m": 7.3 }
+    },
+    {
+      "where": "Gehrenwaldstadion, Untertürkheim: football pitch",
+      "evidence": "Stadt Stuttgart orthophoto: grass football pitch with markings on the outline of the stadium way 24786481; OSM has no leisure=pitch",
+      "add": "way/-2",
+      "tags": { "leisure": "pitch", "sport": "soccer", "surface": "grass" },
+      "outer": "way/24786481"
+    }
+  ]
+}

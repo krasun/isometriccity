@@ -199,6 +199,13 @@ function lod2Style(b: Lod2Building): [number, number] {
   return [s !== 4 && MONUMENTAL.has(kind) ? 6 : s, roofKind]; // preset: monumental walls for these kinds
 }
 const bigRoofs = () => styleOf(region.style).bigRoofs;
+/** width of a footprint across its longest edge (m) */
+function footWidth(f: [number, number][] | number[][]) {
+  let best = 0, d = [1, 0];
+  for (let i = 0; i < f.length; i++) { const p = f[i], q = f[(i + 1) % f.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L > best) { best = L; d = [(q[0] - p[0]) / L, (q[1] - p[1]) / L]; } }
+  const across = f.map((p) => -p[0] * d[1] + p[1] * d[0]);
+  return Math.max(...across) - Math.min(...across);
+}
 const footArea = (b: Lod2Building) => Math.abs(b.footprint.reduce((a, p, i) => { const q = b.footprint[(i + 1) % b.footprint.length]; return a + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
 function lod2StyleOf(b: Lod2Building): [number, number] {
   const kind = b.kind ?? alkisKind(b.fn), flatOnly = b.roofType === "1000";
@@ -211,6 +218,8 @@ function lod2StyleOf(b: Lod2Building): [number, number] {
   if (kind === "structure") return [4, k(2, 5)];                                 // canopies, other structures
   const code = b.fn.split("_")[1] ?? "";
   if (code === "2461" || code === "2462") return [12, k(2, 7)];                  // ALKIS Parkhaus / Parkdeck: open decks, parking roof
+  // preset greenhouses: ALKIS Gewächshaus (2740, sliding 2741). Narrow and pitched: foil tunnel (14); else glass (13)
+  if ((code === "2740" || code === "2741") && styleOf(region.style).greenhouses) return [!flatOnly && footWidth(b.footprint) <= 10 ? 14 : 13, k(5, 5)];
   if (kind === "small" || b.height < 3.5) return [4, k(tile, 5)];
   if (kind === "church") return [2, k(r < 0.3 ? 4 : 2, 3)];                     // churches: slate, some copper
   if (b.height >= 45) return [3, k(2, 5)];
@@ -526,6 +535,48 @@ if (LOD2) {
     pushAll(meshes, await gugikBuildings(region.teryt ?? [], box, GEOID, osmOutlines()));
     ndom = gugikNdom(box);
     toXy = toPuwg; fromXy = fromPuwg;
+  }
+  // preset greenhouses: OSM greenhouses LoD2 lacks (fetch.ts osm-greenhouses.json; ALKIS leaves out most foil tunnels
+  // and many glasshouses), built before the crowns so the surface model's 4 m over them doesn't become trees
+  const ghFile = join(raw, "osm-greenhouses.json");
+  if (STYLED && styleOf(region.style).greenhouses && existsSync(ghFile)) {
+    const grid = new Map<string, P2[][]>();
+    for (const b of meshes) {
+      const xs = b.footprint.map((p) => p[0]), ys = b.footprint.map((p) => p[1]);
+      for (let gx = Math.floor(Math.min(...xs) / 50); gx <= Math.floor(Math.max(...xs) / 50); gx++)
+        for (let gy = Math.floor(Math.min(...ys) / 50); gy <= Math.floor(Math.max(...ys) / 50); gy++) {
+          const k = `${gx}_${gy}`; if (!grid.has(k)) grid.set(k, []); grid.get(k)!.push(b.footprint as P2[]);
+        }
+    }
+    const onLod2 = (p: P2) => (grid.get(`${Math.floor(p[0] / 50)}_${Math.floor(p[1] / 50)}`) ?? []).some((r) => inside(p, r));
+    let added = 0;
+    for (const el of readJson(ghFile).elements) {
+      const g = el.type === "way" ? el.geometry : el.members?.find((m: any) => m.role === "outer" && m.geometry)?.geometry;
+      if (!g || g.length < 4) continue;
+      const [lat, lon] = [g[0].lat, g[0].lon];
+      if (lat < box[0] || lat > box[2] || lon < box[1] || lon > box[3]) continue;
+      const ring = ringFromLonLat(g.map((q: any) => [q.lon, q.lat]));
+      if (!ring) continue;
+      // on a LoD2 building already: a third of the points of a 2 m grid inside it stand on LoD2 footprints
+      const xs = ring.map((p) => p[0]), ys = ring.map((p) => p[1]);
+      const st = Math.max(2, Math.sqrt(((Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys))) / 200));
+      let ins = 0, cov = 0;
+      for (let x = Math.min(...xs) + st / 2; x < Math.max(...xs); x += st)
+        for (let y = Math.min(...ys) + st / 2; y < Math.max(...ys); y += st)
+          if (inside([x, y], ring)) { ins++; if (onLod2([x, y])) cov++; }
+      if (!ins || cov / ins > 0.33) continue;
+      // narrow ones are foil tunnels (gabled here, round in the shader), the rest Venlo glasshouses (flat, ridges drawn)
+      const w = footWidth(ring), tunnel = w <= 10;
+      const h = parseFloat(el.tags?.height) || (tunnel ? Math.min(5, Math.max(2.5, 0.4 * w + 0.8)) : 4.5);
+      const m = osmMesh(ring, h, { ...el.tags, "roof:shape": tunnel ? "gabled" : "flat" }, false);
+      m.fn = "31001_2740";
+      if (tunnel) m.roofType = "3100"; // a tunnel whatever its outline's corners (barrel() builds it)
+      m.id = `osm-${el.type}-${el.id}`;
+      m.xy = [g.map((q: any) => toXy(q.lat, q.lon) as unknown as P2)];
+      meshes.push(m);
+      added++;
+    }
+    console.log(`  osm greenhouses (LoD2 lacks): ${added}`);
   }
   const cs = ndom ? crowns(ndom, box, meshes.flatMap((b) => b.xy), toXy) : await bayern.treeCrowns(box, meshes.flatMap((b) => b.xy));
   // GUGiK: crowns the orthophoto shows no foliage at are structures LoD2 leaves out (canopies, entrance roofs)
@@ -1622,7 +1673,44 @@ if (STYLED && (styleOf(region.style).industrialYards || styleOf(region.style).cr
   const n = (k: number) => yard.filter((it) => it[3] === k).length;
   console.log(`  industrial yards: ${yard.length} items (${n(9)} loading doors, ${n(0) + n(1)} lorries at them) in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 }
+/**
+ * Preset greenhouses: a foil tunnel (style 14) as the round barrel it is, not LoD2's (or osmMesh's) gable. Built on
+ * the footprint's oriented box: low side walls, then a half-ellipse of 16 strips up to the ridge; arched end walls.
+ */
+function barrel(b: Lod2Building) {
+  const f = b.footprint as P2[];
+  let best = 0, d: P2 = [1, 0];
+  for (let i = 0; i < f.length; i++) { const p = f[i], q = f[(i + 1) % f.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L > best) { best = L; d = [(q[0] - p[0]) / L, (q[1] - p[1]) / L]; } }
+  const nv: P2 = [-d[1], d[0]], al = f.map((p) => p[0] * d[0] + p[1] * d[1]), ac = f.map((p) => p[0] * nv[0] + p[1] * nv[1]);
+  const s0 = Math.min(...al), s1 = Math.max(...al), u0 = Math.min(...ac), u1 = Math.max(...ac), w = u1 - u0, L = s1 - s0;
+  let top = -Infinity;
+  for (let i = 2; i < b.roof.length; i += 3) top = Math.max(top, b.roof[i]);
+  const H = Math.max(2, Math.min(top - b.base, 0.75 * w)), e = Math.min(1.0, 0.25 * H), z0 = b.base;
+  const at = (s: number, u: number): P2 => [d[0] * s + nv[0] * u, d[1] * s + nv[1] * u];
+  const N = 16, prof = Array.from({ length: N + 1 }, (_, i): [number, number] => { const t = (Math.PI * i) / N; return [u0 + (w / 2) * (1 - Math.cos(t)), e + (H - e) * Math.sin(t)]; });
+  const roof: number[] = [], wall: number[] = [];
+  for (let i = 0; i < N; i++) {
+    const [ua, za] = prof[i], [ub, zb] = prof[i + 1];
+    const A = at(s0, ua), B = at(s1, ua), C = at(s1, ub), D = at(s0, ub);
+    roof.push(A[0], A[1], z0 + za, B[0], B[1], z0 + za, C[0], C[1], z0 + zb, A[0], A[1], z0 + za, C[0], C[1], z0 + zb, D[0], D[1], z0 + zb);
+  }
+  const v = (p: P2, z: number, along: number) => wall.push(p[0], p[1], z0 + z, along, z);
+  for (const u of [u0, u1]) { // side walls up to the springing line
+    const A = at(s0, u), B = at(s1, u);
+    v(A, 0, 0); v(B, 0, L); v(B, e, L); v(A, 0, 0); v(B, e, L); v(A, e, 0);
+  }
+  for (const s of [s0, s1]) { // end walls: a fan from the foot of the middle
+    const m = (u0 + u1) / 2, F = at(s, m);
+    const pts: Array<[number, number]> = [[u0, 0], ...prof, [u1, 0]];
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [ua, za] = pts[i], [ub, zb] = pts[i + 1];
+      v(F, 0, m - u0); v(at(s, ua), za, ua - u0); v(at(s, ub), zb, ub - u0);
+    }
+  }
+  b.roof = roof; b.wall = wall; b.height = H; b.roofType = "3100";
+}
 for (const b of meshes as Mesh[]) {
+  if (lod2Style(b)[0] === 14) barrel(b);
   let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
   const see = (x: number, y: number, z: number) => {
     const [px, py] = enuToPixel([x, y, z]);

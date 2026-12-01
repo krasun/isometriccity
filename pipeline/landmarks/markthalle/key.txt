@@ -1,0 +1,3 @@
+This is a map of the old centre of Stuttgart with the Markthalle in the middle: an Art Nouveau market hall with ochre-yellow walls, tall arched windows and a steep brown-red tiled roof with a long glass skylight along its ridge.
+- KEEP, pixel for pixel exactly as they are: the whole Markthalle with all its walls down to its foot, its roofs, the skylight and the side wings, and the awnings and people right at its entrances.
+- REPLACE everything else with one flat solid pure magenta colour #FF00FF: the Altes Schloss, the squares, streets, cars, trees, and every other building of the city.

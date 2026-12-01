@@ -783,7 +783,42 @@ const buildingMaterial = new THREE.ShaderMaterial({
         // Stuttgart (LoD2): punched windows in plaster, sandstone, glass; roofs untextured
         light = 0.70 + 0.42 * max(dot(n, sun), 0.0) + 0.06 * n.z;
         if (vFacade.y < -100.0 && vFacade.x < 0.5) {
-          if (n.z < 0.97 && useTex > 0.5 && vColor.r > 1.6 * vColor.b) {
+          float gk = floor(vKind + 0.001);
+          if (gk > 22.5 && gk < 24.5) {
+            // preset greenhouses (learned from an AI repaint): glass with the plants showing through, Venlo ridges
+            // across a flat roof every 4 m (a lit and a shaded pane, white ridge bars); foil tunnels milky with hoop ribs
+            float a = vFacade.y < -1000.5 ? -1001.0 - vFacade.y : 0.0;
+            vec2 d = vec2(cos(a), sin(a)), q = vec2(dot(vPos.xy, d), dot(vPos.xy, vec2(-d.y, d.x)));
+            float px = length(fwidth(q)) + 1e-4;
+            if (gk > 23.5) {
+              c = vec3(0.78, 0.81, 0.85);
+              float rib = 0.5 - abs(fract(q.x / 2.6) - 0.5);
+              c *= 1.0 - 0.18 * (1.0 - smoothstep(0.05, 0.05 + px, rib));
+              c *= 0.97 + 0.06 * vnoise(q * vec2(0.06, 0.8));
+            } else {
+              // panes: green where the plants show through, pale grey-blue where the sky reflects
+              float pl = vnoise(q * 0.3) * 0.6 + 0.4 * vnoise(q * 1.1 + 5.0);
+              c = mix(vec3(0.70, 0.78, 0.79), vec3(0.45, 0.57, 0.46), 0.25 + 0.3 * pl);
+              vec2 pane;
+              if (n.z > 0.97) {
+                float t = fract(q.x / 4.0), e = min(abs(t - 0.5), min(t, 1.0 - t)) * 4.0; // metres to the ridge or gutter
+                c *= t < 0.5 ? 1.08 : 0.86;
+                c = mix(c, vec3(0.93, 0.95, 0.95), 0.75 * (1.0 - smoothstep(0.06, 0.06 + px, e)));
+                pane = vec2(0.5 - abs(fract(q.y / 1.6) - 0.5), 1.0);
+              } else {
+                // a pitched glass roof: bars down the slope every 1.6 m, purlins across every ~1.4 m up it
+                float u = dot(vPos.xy, normalize(vec2(-n.y, n.x) + 1e-6));
+                pane = vec2(0.5 - abs(fract(u / 2.0) - 0.5), 0.5 - abs(fract(vPos.z / 0.8) - 0.5));
+                // bays every 4 m along the hall, each a shade lighter or darker, a white bar between (as the AI draws Venlo bays)
+                float t = fract(q.x / 4.0);
+                c *= t < 0.5 ? 1.05 : 0.92;
+                c = mix(c, vec3(0.93, 0.95, 0.95), 0.7 * (1.0 - smoothstep(0.05, 0.05 + px, min(t, 1.0 - t) * 4.0)));
+              }
+              float bar = (1.0 - smoothstep(0.04, 0.04 + px, pane.x * 2.0)) + (1.0 - smoothstep(0.025, 0.025 + 0.5 * px, pane.y * 0.8));
+              c = mix(c, vec3(0.93, 0.95, 0.95), 0.45 * min(bar, 1.0));
+            }
+          }
+          else if (n.z < 0.97 && useTex > 0.5 && vColor.r > 1.6 * vColor.b) {
             // clay tiles: rows along the eaves, the sheet's top up the slope
             vec2 dn = normalize(n.xy), al = vec2(-dn.y, dn.x);
             vec2 uv = vec2(dot(vPos.xy, al), -dot(vPos.xy, dn) / max(n.z, 0.3)) / ROOF_M;
@@ -852,7 +887,23 @@ const buildingMaterial = new THREE.ShaderMaterial({
           float y = vFacade.y - (rows ? vGrid.y : 0.0), x = vFacade.x;
           vec3 WIN = vec3(0.24, 0.30, 0.37);
           vec3 FRAME = r5 < 0.7 ? vec3(0.95, 0.95, 0.93) : (r5 < 0.85 ? vec3(0.32, 0.32, 0.34) : vec3(0.52, 0.40, 0.29));
-          if (k <= 2) {
+          if (k == 13 || k == 14) {
+            // preset greenhouses: glazed walls on a low plinth, white mullions every 1.6 m and a transom (13);
+            // foil with hoop ribs, a door in a tunnel's end (14)
+            float px = max(fwidth(x), 1e-4);
+            if (k == 14) {
+              c = vec3(0.77, 0.80, 0.84);
+              float rib = 0.5 - abs(fract(x / 2.6) - 0.5);
+              c *= 1.0 - 0.18 * (1.0 - smoothstep(0.05, 0.05 + px, rib));
+              if (wW > 0.5 && wW < 14.0 && abs(wmid) < 1.0 && Y < 2.1) c = vec3(0.55, 0.57, 0.60);
+            } else if (Y < 0.4) c = vec3(0.80, 0.80, 0.77);
+            else {
+              c = mix(vec3(0.42, 0.56, 0.40), vec3(0.70, 0.78, 0.80), 0.7 * smoothstep(0.5, 2.4, Y) + 0.3 * vnoise(vec2(x * 0.4, Y)));
+              float m = 0.5 - abs(fract(x / 2.0) - 0.5);
+              if (m < 0.05 + px || abs(Y - 1.2) < 0.04 + px || (wE > 0.5 && abs(Y - wE) < 0.1 + px)) c = vec3(0.92, 0.94, 0.94);
+            }
+          }
+          else if (k <= 2) {
             // punched windows: floor height, bay, window size and grouping, ground floor, frames, shutters
             // Zagreb's 19th-century blocks: tall storeys, window heads, shops in most ground floors
             float FH = rows ? vGrid.x : k == 2 ? 3.8 + 0.9 * r1 : (k == 0 ? (ZGS ? 3.5 + 0.7 * r1 : 3.0 + 0.5 * r1) : 2.75 + 0.35 * r1);
@@ -2112,12 +2163,14 @@ function addMeshes(data: TileObjects, pos: number[], nor: number[], col: number[
     // Zagreb's style 6 is its prefab slabs (shader ZG), not monumental walls
     const monumental = style === 6 && !ZG;
     // hand-modelled / LOOKS landmarks, churches, car parks (style 12): no roof furniture
-    const green = roofKind % 10 === 6, deck = style === 12, landmark = (style === 4 && !!osmRoof) || !!bare || monumental || deck;
+    // greenhouses (styles 13 glass, 14 foil; preset greenhouses in scene.ts): the shader draws their roofs, no furniture or eaves
+    const glasshouse = style === 13 || style === 14;
+    const green = roofKind % 10 === 6, deck = style === 12, landmark = (style === 4 && !!osmRoof) || !!bare || monumental || deck || glasshouse;
     let deckZ = -Infinity;
     const planes: Plane[] = [];
     // preset flatRoofDetail: the building's long axis (its longest footprint edge, mod 180°) for the roof's sheets
     let flatAxis: number | null = null;
-    if (STYLE.flatRoofDetail && !deck && bare !== 4) { // bare 4: graves (graves.ts), plain tops
+    if ((STYLE.flatRoofDetail || glasshouse) && !deck && bare !== 4) { // bare 4: graves (graves.ts), plain tops
       let best = 0;
       for (let i = 0; i < footprint.length; i++) {
         const [ax, ay] = footprint[i], [bx, by] = footprint[(i + 1) % footprint.length], L = Math.hypot(bx - ax, by - ay);
@@ -2131,7 +2184,7 @@ function addMeshes(data: TileObjects, pos: number[], nor: number[], col: number[
       n.normalize();
       if (n.z < 0) n.negate();
       const r = n.z > 0.97 ? flatRoof : tileRoof; // planes within ~14° of level are flat roofs
-      const fy = n.z > 0.97 && flatAxis !== null ? -1001 - flatAxis : -1000; // preset flatRoofDetail: the axis to the shader
+      const fy = (n.z > 0.97 || glasshouse) && flatAxis !== null ? -1001 - flatAxis : -1000; // preset flatRoofDetail: the axis to the shader
       for (const v of [a, b, c]) { pos.push(v.x, v.y, v.z); nor.push(n.x, n.y, n.z); col.push(...r); fac.push(0, fy); kin.push(kind); }
       if (deck && n.z > 0.97 && area > 1) deckZ = Math.max(deckZ, a.z, b.z, c.z);
       if (landmark || area < 0.01 || n.z < 0.3) continue;
@@ -2142,7 +2195,7 @@ function addMeshes(data: TileObjects, pos: number[], nor: number[], col: number[
       pl.tris.push([a.x, a.y, b.x, b.y, c.x, c.y]); pl.area += area;
     }
     if (planes.length) roofFurniture({ pos, nor, col, fac, kin }, planes, footprint, wall, style, green, w, rnd);
-    if (STYLE.eaves && !bare && wall.length) eaves({ pos, nor, col, fac, kin }, roof, wall, tileRoof, kind, seed, STYLE.eaves);
+    if (STYLE.eaves && !bare && !glasshouse && wall.length) eaves({ pos, nor, col, fac, kin }, roof, wall, tileRoof, kind, seed, STYLE.eaves);
     const frames = monumental ? wallFrames(wall) : null;
     const facts = !frames && (storeys || flags || STYLE.wholeWindows) ? wallFacts(wall, storeys ?? 0, flags ?? 0) : null; // window rows, doors
     if (deck && deckZ > -Infinity) parkingDeck({ pos, nor, col, fac, kin }, footprint, deckZ, rnd);

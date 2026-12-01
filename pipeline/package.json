@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "render": "tsx src/render.ts",
+    "rebuild": "tsx src/rebuild.ts",
     "paint": "tsx src/paint.ts",
     "landmark": "tsx src/landmark.ts",
     "export": "tsx src/export.ts",

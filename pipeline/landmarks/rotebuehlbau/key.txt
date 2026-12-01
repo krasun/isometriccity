@@ -1,0 +1,3 @@
+This is a map of a city quarter in Stuttgart with the Rotebühlbau in the middle: very long four-storey classicist wings with red-brown and dark grey hipped roofs around a large courtyard with a car park, and a modern building with flat planted roofs at one corner.
+- KEEP, pixel for pixel exactly as they are: every wing of the Rotebühlbau with all its walls and roofs down to its foot, and the modern corner building with its flat planted roofs.
+- REPLACE everything else with one flat solid pure magenta colour #FF00FF: the courtyard with its car park and trees, the streets, squares, cars, all trees outside, and every other building of the city.

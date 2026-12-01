@@ -1,0 +1,3 @@
+This is a map of a city quarter in Stuttgart with Marienplatz in the middle: a large open square of light stone paving with a small round pavilion, rows of trees along its sides and a rack railway track with a platform canopy at its south edge.
+- KEEP, pixel for pixel exactly as they are: the paved square itself up to its edges, everything standing on it (the round pavilion, benches, people, café tables), the trees on and along the square, the rack railway track, platform and canopy on the square.
+- REPLACE everything else with one flat solid pure magenta colour #FF00FF: the streets around the square with their cars and tram tracks, the bridge over the street, and every building of the city, including the buildings around the square.

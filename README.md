@@ -152,6 +152,7 @@ and uploads only the part it touches.
 
 ```sh
 npm run archive -- <region>          # upload what is new or changed (all areas of the region); `shared`: the rest of data/raw
+npm run archive -- <region> --only derived/<area>/landmark-x,derived/<area>/cutout   # just these paths (a repaint; --dry counts first)
 npm run archive -- <region> --verify # every entry is in the bucket with its size; 40 random files downloaded and hashed
 npm run pull -- <region> shared      # the small files: manifests, ground, height passes, scene, raw sources, paint.json…
 npm run pull -- <region> --near <lat>,<lon> --radius 1   # + renders, paintings and windows of a patch
@@ -556,6 +557,7 @@ a field: `fetch` (fetches only what is missing, such as `osm-power.json`), then 
 | `constructionSites` | sites with machines and cranes | | on | – | – |
 | `pitchMarkings` | football pitches, tennis courts, running-track lanes | | on | – | – |
 | `graves` | rows of graves in cemeteries | | on | – | – |
+| `greenhouses` | glasshouses (Venlo ridges, panes) and foil tunnels; OSM ones LoD2 lacks built too | LoD2 (ALKIS 2740/2741), `osm-greenhouses.json` | on | – | – |
 | `pathInk` | inked paths, plazas and lots | | on | – | – |
 | `gardens` | hedges, fences, bushes, allotments on property lines | ALKIS (`lgl`) | on | – | – |
 | `treeShadow` | tree shadows over paths and streets | | on | – | – |

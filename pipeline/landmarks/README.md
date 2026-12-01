@@ -87,6 +87,70 @@ pasted back by box are listed per landmark below, so a landmark can be recreated
   photo (qwesy qwesy), cropped to its left part so the PORSCHE lettering isn't in the input. art-sa.png: an earlier
   version from a CC BY-SA photo, not used (the map stays CC BY). Smaller tries (art-ccby2 and a rescale) looked worse:
   kept the full height (art-ccby1 = art). Key 8.9 %.
+- `planetarium` (stuttgart-core, the Carl-Zeiss-Planetarium in the Mittlerer Schlossgarten: hexagonal hall, hexagonal
+  wing, open steel space-frame pyramid): native frame 967,441,1536,1024, `--base render --aerial --aerial-source city
+  --style reference-simple.png` (aerial-city already draped there), no photo refs. LoD2 has only a flat box and no
+  pyramid: the prompt calls it rough massing and takes outline and roofs from the orthophoto, the pyramid as text; the
+  orthophoto's Stuttgart 21 site around it is kept out ("do NOT paint the construction site"). First try accepted
+  (match 0.99); the pyramid's height is the model's (no source found). Key 1.8 %.
+- `rbk` (stuttgart-north-east, Robert-Bosch-Krankenhaus): native frame 14524,2212,1536,1024, same flags, aerial-city
+  draped with `aerial.ts --near 48.81409,9.18659 --radius 1 --source city`, no photo refs. Replaces the earlier window
+  painting masked by the OSM hospital lot (lot 5385339: the whole grounds came out beige); its `at`/`window`/`lot`
+  were removed from the cutouts.json entry, which now has only the key. First try accepted (match 0.68: the hospital is
+  redrawn, the surroundings kept). Key 28 %: wings, courtyards, the round building, the car park block, the helipad
+  block. The beige around the campus is OSM landuse=construction (ways 1205147996, 1575863200), not the painting.
+- `rotebuehlbau` (stuttgart-core, the former infantry barracks of 1827–1843 at Rotebühlplatz, today tax offices, with
+  the modern Treffpunkt Rotebühlplatz at its south-east corner): native frame -1602,-3800,1536,1024, `--base render
+  --aerial --aerial-source city --style reference-simple.png` (aerial-city already draped there), no photo refs. LoD2's
+  flat grey and teal roofs repainted as the orthophoto's red-brown and dark grey hipped roofs; facade details (plaster,
+  window rows, cornice) are the prompt's, no open facade source found. First try accepted (match 0.85). Key 17 %:
+  the four wings and the corner building; the courtyard car park stays rendered.
+- `gerber` (stuttgart-core, Das Gerber, the 2014 shopping centre on Sophienstraße with offices and flats on its roof,
+  OSM way 255489738): native frame -3091,-3330,1536,1024, same flags, aerial-city draped for column -4 with
+  `aerial.ts --near 48.77196,9.17292 --radius 1 --source city`, no photo refs. The render's single beige box repainted
+  after the orthophoto: roof garden, the small blocks on it, solar panels. First try accepted (match 0.84); the base
+  reads a little lower than LoD2. Key 12.6 %.
+- `marienplatz` (stuttgart-core, the square in Stuttgart-Süd: paving, round pavilion, tree rows, the rack railway's
+  valley stop): native frame -6150,-4781,1536,1024, `--base render --aerial --aerial-source city --style
+  reference-simple.png`, aerial-city draped with `aerial.ts --near 48.76417,9.16813 --radius 1 --source city`. First
+  try accepted (match 0.96). A ground landmark: the key keeps the paved square, what stands on it and its trees; the
+  streets, the rail bridge and all buildings around stay rendered. Key 7.6 %.
+- `ludwigsburg-schloss` and `ludwigsburg-garten` (metro-north-east, Residenzschloss Ludwigsburg and the formal south
+  garden of the Blühendes Barock beside it): two separate native frames, palace 50972,10330,1536,1024, garden
+  49894,10214,1536,1024, `--base render --aerial --aerial-source lgl --style reference-simple.png` (aerial-lgl draped
+  with `aerial.ts --near 48.8993,9.1984 --radius 2 --source lgl`; the city orthophoto doesn't reach Ludwigsburg). Both
+  first try (match 0.72, 0.71). The frames overlap at the palace's west wing; the keys don't: the garden key makes
+  the palace magenta, the palace key drops the terrace. Keys 24 % (wings and paved courtyards) and 58.9 % (terrace,
+  parterres, basin, lawns, avenues). The round basin stays water as in the render (greenish in the orthophoto). Not
+  done: the small parterre east of the palace, the landscape park, the Märchengarten.
+- `schillerplatz` fix (stuttgart-core): the low green-roofed render wing in front of the Altes Schloss's south-west
+  side showed below the painted wall. Rectangle 730,780–860,915 painted white into `landmark-schillerplatz/mask.png`
+  (frame px) so the painting's pavement covers it; the old mask is kept as `mask-before-wingfix.png`.
+- `markthalle` (stuttgart-core, Markthalle Stuttgart): native frame -1701,-1600,1536,1024, `--base render --aerial
+  --aerial-source city --style reference-simple.png`. The first try kept the LoD2 flat box: back end cut off, a grey
+  flat roof left, the skylight off-centre. Repainted with the shape spelled out (one symmetric hall, hipped back end,
+  skylight centred along the ridge "exactly as image 4"): match 0.96. Key keeps the hall and its awnings; the Altes
+  Schloss beside it is magenta. Key 4.1 %.
+- `rosenstein` (stuttgart-core, Schloss Rosenstein): native frame 7107,5420,1536,1024, `--base render --aerial
+  --aerial-source city --style reference-simple.png` (aerial-city column 6 draped with `aerial.ts --near
+  48.80053,9.2045 --radius 1 --source city`). First try (match 0.93). Replaces the old window painting (`at`/`window`
+  removed from its cutouts entry). Key keeps the palace, terrace, oval basin and the Rosengarten: 7.2 %. The basin
+  stays water as in the render (dry in the orthophoto). The Rosensteinpark itself stays rendered: the render already
+  follows the orthophoto, a painting would only redraw meadows.
+- `killesberg` (stuttgart-core, Killesbergturm and the Freilichtbühne in the Höhenpark): native frame
+  11487,-1650,1536,1024 (raised for the tower), `--base render --aerial --aerial-source city --style
+  reference-simple.png` (aerial-city draped with `aerial.ts --near 48.8053,9.1710 --radius 1 --source city`; the tower
+  isn't an OSM node, its info board and ticket booth are). The first try drew the theatre from straight above with
+  the seats on the wrong side; repainted with "same isometric view, sunken bowl, seating only along its north-east
+  side, arena lower left": match 0.98. Key keeps the tower and the theatre: 1.9 %.
+- `esslingen-dionys` and `esslingen-burg` (stuttgart-south-east, which holds Esslingen's old town: lon 9.306 is west
+  of metro-east-south's edge): Stadtkirche St. Dionys, native frame -24781,21650,1536,1024 (raised for the towers),
+  and the Esslinger Burg's wall, Dicker Turm and gate towers, native frame -23818,22250,1536,1024, both `--base render
+  --aerial --aerial-source lgl --style reference-simple.png` (aerial-lgl draped with `aerial.ts stuttgart-south-east
+  --near 48.7435,9.3080 --radius 2 --source lgl`). Both first try (match 0.94). The render had a mint-green block for
+  the church and only a lone round tower for the Burg; the prompts describe the two towers joined by the bridge, and
+  the covered wall walk "exactly where image 4 shows the long line of red-brown roof". The towers came out at the
+  north-west end (in reality they flank nave and choir); accepted. Keys 3.5 % and 2.7 %.
 - `oktoberfest` (munich-core, the Oktoberfest on the Theresienwiese): portrait frame -9104,-1705,2600,3900 (the lot's
   OSM outline, north up), `--base render --style reference-simple.png`, no refs, no edits. First try accepted (match
   0.46: the city around was repainted, the key drops it; the drop tower and Ferris wheel came out ~1.5× too tall).
@@ -105,4 +169,3 @@ pasted back by box are listed per landmark below, so a landmark can be recreated
      out: a third onion dome), → landmark-altstadt-mosaic/. In cutouts.json: `altstadt` (that art, feather 60) first,
      then the two landmarks (grow 5, feather 4, edge out).
   The facade notes for both landmarks are also in paint.ts `FACADES`, for painting windows there.
-

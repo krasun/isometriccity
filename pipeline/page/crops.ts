@@ -19,15 +19,18 @@ export const meadowMown = (n: number) => n < 30;
 export const meadowState = (v: number, n: number) => (meadowMown(n) ? "mown" : n < 55 ? "regrowth" : v === C("meadow") && n < 78 ? "pasture" : "hay");
 
 // ground textures painted by an image model over the map's farmland (style/textures/field-*.png, top-down, seamless):
-// square tiles TEX_M metres across, and strips (windrow, straw: one swath across a band STRIP_M wide) that repeat along s
-const TEX = ["hay", "mown", "regrowth", "pasture", "wheat", "stubble", "windrow", "straw"] as const;
+// square tiles TEX_M metres across, and strips (windrow, straw: one swath across a band STRIP_M wide) that repeat along s;
+// vines: the mown alley between the rows (a tile) and one canopy row (a strip VINE_M long, VINE_BAND wide, painted 4× finer)
+const TEX = ["hay", "mown", "regrowth", "pasture", "wheat", "stubble", "windrow", "straw", "vinealley", "vinerow"] as const;
 type Tex = (typeof TEX)[number];
-const TEX_M = 64, STRIP_M = 3;
+const TEX_M = 64, STRIP_M = 3, VINE_M = 16, VINE_BAND = 1.6;
 const texImg: Partial<Record<Tex, ImageBitmap>> = {};
 /** loads the field textures (preset crops); without them drawCrop draws flat colours */
 export async function loadCropTextures() {
   await Promise.all(TEX.map(async (k) => { texImg[k] = await createImageBitmap(await (await fetch(`/textures/field-${k}.png`)).blob()); }));
 }
+/** the vine textures are loaded (preset crops): OSM vineyards are drawn as vine fields too (page/ground.ts) */
+export const vineTextured = () => !!texImg.vinerow;
 const patterns = new WeakMap<CanvasRenderingContext2D, Partial<Record<Tex, CanvasPattern>>>();
 /** the calm grass texture (preset softGrass): field-pasture.png with a third of its contrast, tinted halfway from the
  *  old flat greens towards the fields */
@@ -43,7 +46,7 @@ export function softGrass(ctx: CanvasRenderingContext2D) {
 }
 function pattern(ctx: CanvasRenderingContext2D, k: Tex) {
   const m = patterns.get(ctx) ?? patterns.set(ctx, {}).get(ctx)!;
-  return (m[k] ??= ctx.createPattern(texImg[k]!, k === "windrow" || k === "straw" ? "repeat-x" : "repeat")!);
+  return (m[k] ??= ctx.createPattern(texImg[k]!, k === "windrow" || k === "straw" || k === "vinerow" ? "repeat-x" : "repeat")!);
 }
 /** a field's row frame: s along the rows, t across (rad a = f.p) */
 export const toST = (a: number) => { const c = Math.cos(a), s = Math.sin(a); return ([x, y]: P2): P2 => [x * c + y * s, -x * s + y * c]; };
@@ -110,13 +113,14 @@ export function drawCrop(ctx: CanvasRenderingContext2D, f: Feature, view: number
     const p = pattern(ctx, k), img = texImg[k]!; p.setTransform(new DOMMatrix().scale(TEX_M / img.width));
     ctx.fillStyle = p; ctx.fillRect(S0, Math.max(t0, T0), S1 - S0, Math.min(t1, T1) - Math.max(t0, T0));
   };
-  /** windrows or straw swaths (strip k) along the lines t = off + i·gap within t0..t1 (as swaths()) */
-  const strips = (k: Tex, gap: number, off: number, t0 = T0, t1 = T1) => {
-    const p = pattern(ctx, k), img = texImg[k]!, sc = TEX_M / img.width;
+  /** windrows or straw swaths (strip k) along the lines t = off + i·gap within t0..t1 (as swaths()); a strip `len` m long
+   *  across a band `w` m wide, mirrored across the row when `flip` (its lit side towards the sun) */
+  const strips = (k: Tex, gap: number, off: number, t0 = T0, t1 = T1, len = TEX_M, w = STRIP_M, flip = false) => {
+    const p = pattern(ctx, k), img = texImg[k]!, sc = len / img.width;
     ctx.fillStyle = p;
-    for (let t = Math.ceil((t0 - off) / gap) * gap + off; t <= t1; t += gap) {
-      p.setTransform(new DOMMatrix().translate(0, t - STRIP_M / 2).scale(sc, STRIP_M / img.height));
-      ctx.fillRect(S0, t - STRIP_M / 2, S1 - S0, STRIP_M);
+    for (let t = Math.ceil((t0 - off) / gap) * gap + off; t <= t1 + w / 2; t += gap) {
+      p.setTransform(flip ? new DOMMatrix().translate(0, t + w / 2).scale(sc, -w / img.height) : new DOMMatrix().translate(0, t - w / 2).scale(sc, w / img.height));
+      ctx.fillRect(S0, t - w / 2, S1 - S0, w);
     }
   };
   const tramlines = (t0: number, t1: number) => { rows(20, 0.35, "rgba(120,98,48,0.38)", 0, t0, t1); rows(20, 0.35, "rgba(120,98,48,0.38)", 1.8, t0, t1); };
@@ -152,6 +156,15 @@ export function drawCrop(ctx: CanvasRenderingContext2D, f: Feature, view: number
     if (grass) { ctx.save(); ctx.rotate(-a); ctx.fillStyle = grass; ctx.fill(); ctx.restore(); }
     if (meadowMown(n)) mown(v === C("ley") ? 3 : 3.5);
     else speckle(1.2, v === C("meadow") ? 0.25 : 0.1, BLOOM, 0.35);
+  } else if (v === C("vines") && textured) {
+    // the mown alleys, a strip of bare soil under each row, each row's shadow on the ground beside it (the canopy stands
+    // VINE_H m high: the shadow's part across the rows), then the canopy rows lit on their sunward side (fields.ts: rows at even t)
+    const sl = Math.hypot(...shadowDir) || 1, ts = (-shadowDir[0] * Math.sin(a) + shadowDir[1] * Math.cos(a)) / sl;
+    tex("vinealley");
+    rows(2, 0.9, "rgba(150,122,84,0.45)");
+    const off = ts * cropHeight(v, n) * SHADOW_PER_M;
+    if (Math.abs(off) > 0.05) rows(2, 1.1 + Math.abs(off), "rgba(40,52,22,0.34)", off / 2, T0 - 2, T1 + 2); // canopy 1.1 m + its shadow
+    strips("vinerow", 2, 0, T0 - 1, T1 + 1, VINE_M, VINE_BAND, ts < 0);
   } else if (v === C("vines")) {
     // canopy rows, lit on their upper side: soft profiles (no line under ~0.6 m), thin ones alias into moiré on slopes
     rows(2, 1.1, "rgba(76,114,42,0.85)"); rows(2, 0.6, "#4c722a"); rows(2, 0.6, "rgba(140,170,70,0.4)", -0.45);
@@ -218,7 +231,7 @@ export function cropHeight(v: number, n: number) {
   if (v === C("cereal")) return cerealState(n) === "harvested" ? 0.1 : 1.0;
   if (v === C("meadow") || v === C("ley")) return ({ mown: 0, regrowth: 0.25, pasture: 0.1, hay: 0.6 } as const)[meadowState(v, n)];
   return ({ [C("maize")]: 2.5, [C("tall")]: 2.0, [C("beet")]: 0.5, [C("potato")]: 0.6, [C("legumes")]: 0.6, [C("fallow")]: 0.6, [C("berries")]: 0.5,
-    [C("asparagus")]: 1.2, [C("vegetables")]: 0.3, [C("stubble")]: 0.1 } as Record<number, number>)[v] ?? 0;
+    [C("asparagus")]: 1.2, [C("vegetables")]: 0.3, [C("stubble")]: 0.1, [C("vines")]: texImg.vinerow ? 1.8 : 0 } as Record<number, number>)[v] ?? 0;
 }
 /** what a field looks like (crop and state): neighbouring fields of the same look share no rim (ground.ts) */
 export function cropLook(v: number, n: number) {

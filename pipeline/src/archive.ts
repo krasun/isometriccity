@@ -5,6 +5,7 @@
  *   npm run archive -- zagreb                        # upload what is new or changed for the region
  *   npm run archive -- shared                        # the rest of data/raw (DEM, city-wide source files)
  *   npm run archive -- --tar <url> [--sha256 <hex>]  # stream a tar of data/… (a contributor's backup) into it
+ *   npm run archive -- zagreb --only derived/<area>/landmark-x,derived/<area>/cutout   # only files under these paths
  *   npm run archive -- zagreb --verify [--sample 40] # every entry's object is there with its size; N downloaded + hashed
  *   npm run pull -- zagreb                           # the region's small files: manifests, ground, height, scene, raw…
  *   npm run pull -- zagreb --near 45.81,15.97 --radius 1   # + renders, paintings, windows for a patch (paint --near)
@@ -45,6 +46,7 @@ const { values: args, positionals } = parseArgs({
     near: { type: "string" }, radius: { type: "string", default: "1" },
     all: { type: "boolean", default: false }, history: { type: "boolean", default: false },
     force: { type: "boolean", default: false }, dry: { type: "boolean", default: false },
+    only: { type: "string" }, // comma-separated paths under data/: upload just these (a repaint, not a whole rebuild)
   },
 });
 
@@ -211,7 +213,9 @@ async function haveObjects() { return (objects ??= await list("objects/")); }
 
 // ---------------------------------------------------------------------------------------------- upload
 async function push(unit: string) {
-  const files = localFiles(unit);
+  const only = args.only?.split(",").map((p) => p.trim().replace(/^(\.\.\/)?data\//, "").replace(/\/$/, "")).filter(Boolean);
+  const files = localFiles(unit).filter((rel) => !only || only.some((p) => rel === p || rel.startsWith(`${p}/`)));
+  if (only && !files.length) { process.exitCode = 1; return console.error(`${unit}: no local files under ${only.join(", ")}`); }
   const have = await haveObjects(), remote = await getManifest(unit);
   const pending: Manifest = {};
   let uploaded = 0, bytes = 0, same = 0, done = 0, lastSave = Date.now();

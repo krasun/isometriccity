@@ -6,7 +6,8 @@
  */
 
 import { sitePlan, sunk } from "./sites.ts";
-import { softGrass, drawCrop } from "./crops.ts";
+import { softGrass, drawCrop, vineTextured } from "./crops.ts";
+import { CROPS } from "../src/crops.ts";
 
 type P2 = [number, number];
 /** b: a bridge with its own deck (bridges.ts): drawn on the deck canvas, not the ground */
@@ -380,7 +381,9 @@ export function drawGround(
     else if (k === "pitch" && f.v === 2) { ctx.save(); ctx.clip("evenodd"); tennisMarks(ctx, f.r!, f.s, f.g ?? courtLayout(f.r!), SHADOW_DIR); ctx.restore(); }
     else if (k === "pitch") { ctx.lineWidth = 0.25; ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.stroke(); if (cover) footballLines(ctx, f.r![0]); }
     if ((k === "parking" || k === "pitch") && styled && pathInk) inkedEdge(f.r!); // lots, pitches and courts: ink and inner shadow
-    if (k === "vineyard") {   // vine rows ~2 m apart, up and down the slope (drawn north-south: most Stuttgart slopes face south)
+    if (k === "vineyard" && vineTextured()) { // preset crops: the vineyard as one vine field, rows down its fall line (ground.ts f.p)
+      drawCrop(ctx, { k: "crop", r: [f.r![0]], v: CROPS.indexOf("vines"), p: f.p ?? Math.PI / 2, n: 0 }, [x0, y0, x1, y1], null, SHADOW_DIR);
+    } else if (k === "vineyard") {   // vine rows ~2 m apart, up and down the slope (drawn north-south: most Stuttgart slopes face south)
       ctx.save(); ctx.clip("evenodd");
       const [bx0, by0, bx1, by1] = bounds(f.r!);
       ctx.lineWidth = 0.7; ctx.strokeStyle = "#6f8a3a"; ctx.setLineDash([]);
@@ -1074,27 +1077,33 @@ function pitchMarks(ctx: CanvasRenderingContext2D, ring: P2[]) {
 }
 
 /**
- * Lanes of a running track round its infield (preset pitchMarkings; ground.ts flags tracks with an inner ring, v: 1):
- * white lines 1.22 m apart parallel to the infield's edge, as many as fit, and the kerb line on the edge. Each line is
- * the infield outline stroked twice, white and a little narrower in the track's colour, widest first.
+ * Lanes of a running track (preset pitchMarkings; ground.ts flags tracks with an inner ring, v: 1), round through
+ * the bends: a stadium shape (two straights, two semicircles) on the infield's axis and centre, as wide and long as
+ * the outer ring. OSM's inner ring is mostly the football pitch's rectangle (lanes parallel to it ran square round
+ * the pitch), and its outer ring often has steps and run-ups (lanes along it zigzagged); those stay plain track.
+ * As many 1.22 m lanes as fit on the straights, then the kerb; inside the kerb the bends' segments are grass. All
+ * inside the caller's clip, the track area, so the infield itself is never painted.
  */
 function trackLanes(ctx: CanvasRenderingContext2D, rings: P2[][]) {
   const outer = fitRect(rings[0]);
-  const LANE = 1.22, HALF = 0.1;
-  for (const inner of rings.slice(1)) {
-    const R = fitRect(inner);
-    if (!outer || !R || R.W < 20) continue;
-    const n = Math.min(8, Math.floor(((outer.W - R.W) / 2 - 0.3) / LANE));
-    if (n < 2) continue;
-    ctx.beginPath(); ctx.moveTo(inner[0][0], inner[0][1]); for (const p of inner.slice(1)) ctx.lineTo(p[0], p[1]); ctx.closePath();
-    ctx.lineJoin = "round";
-    for (let i = n; i >= 1; i--) {
-      ctx.lineWidth = 2 * (i * LANE + HALF); ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.stroke();
-      ctx.lineWidth = 2 * (i * LANE - HALF); ctx.strokeStyle = FILL.track; ctx.stroke();
-    }
-    ctx.lineWidth = 0.4; ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.stroke(); // the kerb
-    ctx.lineJoin = "miter";
-  }
+  const LANE = 1.22, EDGE = 0.4;
+  const R = rings.slice(1).map(fitRect).filter((r) => r && r.W >= 20).sort((a, b) => b!.L * b!.W - a!.L * a!.W)[0];
+  if (!outer || !R) return;
+  const n = Math.min(8, Math.floor(((outer.W - R.W) / 2 - 2 * EDGE) / LANE));
+  if (n < 2) return;
+  const r0 = outer.W / 2, h = Math.max(0, outer.L / 2 - r0);
+  const stadium = (r: number) => {
+    ctx.beginPath(); ctx.moveTo(-h, r); ctx.lineTo(h, r);
+    ctx.arc(h, 0, r, Math.PI / 2, -Math.PI / 2, true); ctx.lineTo(-h, -r);
+    ctx.arc(-h, 0, r, -Math.PI / 2, Math.PI / 2, true); ctx.closePath();
+  };
+  ctx.save();
+  ctx.transform(R.u[0], R.u[1], -R.u[1], R.u[0], R.c[0], R.c[1]); // rotation + translation only: widths stay metres
+  const kerb = r0 - EDGE - n * LANE;
+  stadium(kerb); ctx.fillStyle = FILL.pitch; ctx.fill(); // the bends' segments inside the kerb
+  for (let i = 0; i < n; i++) { stadium(r0 - EDGE - i * LANE); ctx.lineWidth = 0.2; ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.stroke(); }
+  stadium(kerb); ctx.lineWidth = 0.4; ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.stroke(); // the kerb
+  ctx.restore();
 }
 
 /** court surfaces (OSM surface=): clay (Germany's default), hard courts, grass and carpet keep the pitch green */

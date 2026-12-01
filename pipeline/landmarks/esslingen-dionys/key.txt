@@ -1,0 +1,3 @@
+This is a map of the old town of Esslingen am Neckar with the Stadtkirche St. Dionys in the middle: a large Gothic sandstone church with steep dark red-brown tiled roofs and two tall towers joined by a small wooden bridge high up.
+- KEEP, pixel for pixel exactly as they are: the whole Stadtkirche St. Dionys with all its walls down to its foot, its roofs, both towers with their spires and the bridge between them, and the paved square right around it.
+- REPLACE everything else with one flat solid pure magenta colour #FF00FF: all other buildings (also the other churches), the streets, canals, trees and squares further away.

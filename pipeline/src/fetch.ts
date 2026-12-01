@@ -43,6 +43,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openArea } from "./areas.ts";
+import { applyOsmFixes } from "./osmfix.ts";
 import { LOOKS, REBUILDS, STRUCTURES, TOWERS } from "./landmarks.ts";
 import { download } from "./lgl.ts";
 import { fetchCatasto } from "./campania.ts";
@@ -185,6 +186,15 @@ out body geom;`, area.bbox, FILTERS.buildings);
   writeFileSync(join(dir, "osm-buildings.json"), JSON.stringify(data));
   console.log(`  osm buildings: ${data.elements.length} elements`);
 }
+// preset greenhouses: OSM greenhouses, for the ones LoD2 lacks (foil tunnels and glasshouses ALKIS doesn't count as buildings)
+if (LOD2 && STYLED && styleOf(REGIONS[area.region].style).greenhouses && !existsSync(join(dir, "osm-greenhouses.json"))) {
+  const [s, w, n, e] = area.bbox, b = `(${s},${w},${n},${e})`;
+  const data = await osmQuery(`[out:json][timeout:300];
+(way["building"~"^(greenhouse|glasshouse)$"]${b}; relation["building"~"^(greenhouse|glasshouse)$"]${b};);
+out body geom;`, area.bbox, (type, t) => type !== "node" && /^(greenhouse|glasshouse)$/.test(t.building ?? ""));
+  writeFileSync(join(dir, "osm-greenhouses.json"), JSON.stringify(data));
+  console.log(`  osm greenhouses: ${data.elements.length} elements`);
+}
 // the look's power lines (preset powerLines): the lines with their tower nodes
 if (STYLED && styleOf(REGIONS[area.region].style).powerLines && !existsSync(join(dir, "osm-power.json"))) {
   const [s, w, n, e] = area.bbox, b = `(${s},${w},${n},${e})`;
@@ -318,6 +328,9 @@ mkdirSync(join(RAW, "dem"), { recursive: true });
       console.log(`  dem: ${id}`);
     }
 }
+// local OSM fixes (pipeline/osm-fixes/<region>.json), on every fetch: a fresh download brings back what OSM gets wrong
+for (const l of applyOsmFixes(name)) console.log(`  osm fix ${l}`);
+
 // the look's house gardens and undeclared fields (presets gardens, crops; sources "lgl"): the ALKIS property lines (alkis.ts). Last, so that
 // nothing else waits for them: the LGL serves them from a beta API. Without them fetch ends with an error (a scripted
 // build stops here), but everything else is fetched: ground.ts then lays out no house gardens, and the next fetch

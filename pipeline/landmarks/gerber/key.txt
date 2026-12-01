@@ -1,0 +1,3 @@
+This is a map of a city quarter in Stuttgart with Das Gerber in the middle: a large modern shopping centre filling a city block, light grey and white facades with glass shop windows, a landscaped roof garden on top and several smaller blocks of offices and flats standing on it.
+- KEEP, pixel for pixel exactly as they are: the whole shopping centre with all its walls down to its foot, its roof garden and every block standing on it.
+- REPLACE everything else with one flat solid pure magenta colour #FF00FF: the streets, the wide road, squares, cars, all trees on the ground, and every other building of the city.

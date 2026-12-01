@@ -68,6 +68,10 @@ the site is Astro + OpenSeadragon.
   export downloads when it's missing locally) and empties the cache. A contributor who publishes a region to
   their own bucket must include `state.json`. Tiles are AVIF only: don't build a WebP fallback for a new region
   (Tel Aviv's old WebP pyramid is legacy).
+- **OSM fixes** (`pipeline/osm-fixes/<region>.json`, `pipeline/src/osmfix.ts`): what OSM gets wrong or leaves out
+  (a court's surface, a track nobody mapped), each checked against an open orthophoto and written down with its
+  evidence. `fetch` applies them to every download; `npx tsx src/osmfix.ts <area>` applies them to raw files already
+  there. Fix the data here, not with a renderer rule that guesses; the user sends them upstream to OSM.
 - **Archive** (`pipeline/src/archive.ts`, README "Archive"): every file under `data/derived/` and `data/raw/` in
   the private bucket `isometricworld-archive`, content-addressed. `npm run pull -- <region> shared --near <lat>,<lon>`
   brings a patch to repaint; `npm run export -- <region> --partial` then rebuilds only the tiles whose sources are
@@ -212,6 +216,12 @@ npm run deploy                                 # after every publish: pages bake
 
 One area from `ground` to `export` takes ~15 min; a whole city overnight. After a change to scene or render
 code, rebuild per area, not the region at once. `--parts` (README "Fixing a few buildings") keeps a fix small.
+`npm run rebuild -- <region | areas…> [--from scene] [--canary <area>] [--at lat,lon;…]` does it in that order: the
+canary area first, exported and screenshotted on the dev server (look before the rest is done), then the others; it
+stops when render finds nothing to redraw or export encodes nothing. A plain `render` draws only missing tiles;
+`--stale` (rebuild passes it) also redraws tiles older than their `ground/`/`scene` files; `--force` every tile,
+only after a change to the renderer's code (`page/`, `renderer.ts`).
+Before calling a rebuild done, look at tiles, not only at world.json.
 
 ### 7. Check
 

@@ -1,0 +1,8 @@
+Paint image 1 as a clean, SIMPLE isometric illustration in EXACTLY the style of image 3 and of image 1 itself: flat-shaded 3D blocks with a thin dark outline along every edge, each surface one flat colour, low-poly faceted tree crowns with a dark outline, soft even daylight.
+
+The subject is the Esslinger Burg, the medieval fortification on the hill above the old town of Esslingen am Neckar. It is not a castle building but a long wall with towers. In image 1 only a lone round tower stands there and the wall is missing. Paint it as it really is, using image 4 (the real aerial photo, pixel-aligned with image 1; grey blocks in it are walls it cannot see) for the TRUE course and position of every wall and tower. Image 2 gives the heights.
+- The wall: a tall wall of grey-beige rubble stone, about 8 m high, with a covered wall walk on top under a continuous narrow roof of red-brown tiles. It runs exactly where image 4 shows the long line of red-brown roof: up the hill along the edge of the vineyard, then along the hilltop, stepping up and down with the ground.
+- The Dicker Turm: the big round tower where image 1 has its round tower, of the same stone, with small windows and a steep red-brown tiled roof.
+- The smaller towers and gates along the wall where image 4 shows them, each a small stone tower with a steep tiled roof.
+- The vineyard beside the wall with its vine rows down the slope, the meadows and trees of the hilltop and the paths exactly as image 1 has them.
+Everything else (the houses of the old town, the streets, trees and every other building) stays EXACTLY as in image 1; do not move or restyle anything there. Same camera and scale as image 1. No text, lettering, banners, flags, posters, logos or signs anywhere.

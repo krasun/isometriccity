@@ -8,6 +8,12 @@
  *   npm run render -- tlv-core --box=31,12,39,15 # the area's tiles in a box x0,y0,x1,y1 (inclusive)
  *   npm run render -- tlv-core -j 4       # parallel browser pages
  *   npm run render -- agropoli-borgo --real # the realistic view (preset realView) into render-real/
+ *   npm run render -- tlv-core --stale    # also the tiles older than what they are drawn from (after ground or scene)
+ *   npm run render -- tlv-core --force    # every tile, also the up-to-date ones (after a change to the renderer's code)
+ *
+ * A plain run renders the missing tiles only, so it never redraws a render a painting was made from. --stale also
+ * redraws a tile whose picture is older than the area's ground/ files or the scene bins of the tile and its 8
+ * neighbours (rebuild.ts passes it); only a change to the renderer's own code (page/, renderer.ts) needs --force.
  *
  * Output: data/derived/<area>/render/<tx>_<ty>.png  (1024² colour)
  *         data/derived/<area>/height/<tx>_<ty>.png  (256², ellipsoid height cm+10000 in R<<8|G)
@@ -15,7 +21,7 @@
  *                                                    a mine level's: its extent, faded at the edge, export.ts exportMine)
  *         data/derived/<area>/manifest.json
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import * as esbuild from "esbuild";
@@ -42,7 +48,8 @@ const { values: args, positionals } = parseArgs({
     only: { type: "string" },
     parts: { type: "boolean", default: false }, // re-render the tiles under the buildings scene.ts swapped (osm-parts.json)
     box: { type: "string" },
-    force: { type: "boolean", default: false },
+    force: { type: "boolean", default: false }, // also the tiles whose picture is newer than their inputs
+    stale: { type: "boolean", default: false }, // also the tiles whose picture is older than their ground/scene inputs
     ss: { type: "string", default: "2" },
     markers: { type: "string", default: "" },
     tex: { type: "boolean", default: false }, // AI roof tile sheet on clay roofs (style/textures, being tested)
@@ -219,12 +226,26 @@ async function main() {
     const [bx0, by0, bx1, by1] = args.box.split(",").map(Number);
     tiles = tiles.filter(([x, y]) => x >= bx0 && x <= bx1 && y >= by0 && y <= by1);
   }
-  const left = tiles.filter(([x, y]) => args.force || args.parts || !existsSync(join(outDir, RENDER_DIR, `${x}_${y}.png`)));
+  // missing, or with --stale older than its inputs (ground/ files, the 3×3 scene bins around it)
+  const mtime = (f: string) => { try { return statSync(f).mtimeMs; } catch { return 0; } };
+  const groundDir = join(outDir, "ground");
+  const groundT = !existsSync(groundDir) ? 0 : Math.max(0, ...readdirSync(groundDir, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => mtime(join(groundDir, e.name))));
+  let missing = 0, stale = 0;
+  const left = tiles.filter(([x, y]) => {
+    if (args.force || args.parts) return true;
+    const t = mtime(join(outDir, RENDER_DIR, `${x}_${y}.png`));
+    if (!t) return ++missing > 0;
+    let old = groundT > t;
+    for (let dx = -1; dx <= 1 && !old; dx++) for (let dy = -1; dy <= 1 && !old; dy++) old = mtime(join(outDir, "scene", `${x + dx}_${y + dy}.json`)) > t;
+    if (old) stale++;
+    return old && args.stale;
+  });
   const [si, sn] = (args.shard ?? "0/1").split("/").map(Number);
   if (!(Number.isInteger(si) && Number.isInteger(sn) && sn >= 1 && si >= 0 && si < sn)) throw new Error(`--shard ${args.shard}: want i/n with 0 <= i < n`);
   const per = Math.ceil(left.length / sn), shardTodo = left.slice(si * per, (si + 1) * per);
   const todo = args.limit ? shardTodo.slice(0, Number(args.limit)) : shardTodo;
-  console.log(`${areaName}: ${all.length} tiles, ${left.length} to render${todo.length < left.length ? `, ${todo.length} in this run` : ""}`);
+  console.log(`${areaName}: ${all.length} tiles, ${left.length} to render${args.force || args.parts ? "" : ` (${missing} missing${args.stale ? `, ${stale} older than ground/scene` : ""})`}${todo.length < left.length ? `, ${todo.length} in this run` : ""}`);
+  if (stale && !args.stale && !args.force && !args.parts) console.log(`  ${stale} tiles older than ground/scene kept: --stale to redraw them`);
 
   const manifestPath = join(outDir, "manifest.json");
   if (!existsSync(join(outDir, "ground", "meta.json"))) throw new Error(`run: npm run ground -- ${areaName}`);

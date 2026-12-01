@@ -1,0 +1,3 @@
+This is a map of Ludwigsburg with its large baroque palace in the middle: long ochre-cream wings with brown-red mansard roofs around two paved inner courtyards, pavilions, corner towers and small cupolas.
+- KEEP, pixel for pixel exactly as they are: every wing, pavilion, tower and roof of the palace down to its foot, and the paved inner courtyards enclosed by its wings.
+- REPLACE everything else with one flat solid pure magenta colour #FF00FF: the gardens, terraces and lawns outside the wings, the trees, streets, cars, and every other building of the city.

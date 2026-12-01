@@ -1,0 +1,3 @@
+This is a map of the Höhenpark Killesberg in Stuttgart with the Killesbergturm: a slender observation tower of a steel mast, a net of fine steel cables and stacked wooden platforms, standing on a small gravel plaza, and a semicircular open-air theatre with stepped seating.
+- KEEP, pixel for pixel exactly as they are: the whole tower from its top down to its foot, its cables and their ground anchors, the gravel plaza right at its foot, and the open-air theatre with its seating rows and stage.
+- REPLACE everything else with one flat solid pure magenta colour #FF00FF: the meadows, all trees, the ponds, the paths further away and every other building.

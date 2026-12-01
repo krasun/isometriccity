@@ -1,0 +1,3 @@
+This is a map of Ludwigsburg with the baroque palace garden in the middle: a gravel terrace with two fountains next to the palace, ornamental box-hedge parterres, a large round basin, two big rectangular lawns, gravel paths and long avenues of clipped trees around it all.
+- KEEP, pixel for pixel exactly as they are: the whole formal garden from the gravel terrace to its far end, with the parterres, the basin, the lawns, the paths and the avenues of trees framing it.
+- REPLACE everything else with one flat solid pure magenta colour #FF00FF: the palace and all its walls and roofs, the streets around the garden with their cars and parked cars, and every other building of the city.

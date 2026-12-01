@@ -1,0 +1,3 @@
+This is a map of the Rosensteinpark in Stuttgart with Schloss Rosenstein in the middle: a low classicist palace of light sand-coloured stone with white column porticoes and light grey roofs, its gravel terrace, an oval basin next to it and a small formal rose garden with clipped hedges.
+- KEEP, pixel for pixel exactly as they are: the palace with all its walls down to its foot, its porticoes and roofs, the gravel terrace right around it, the oval basin, and the formal rose garden with its hedges.
+- REPLACE everything else with one flat solid pure magenta colour #FF00FF: the park meadows, all trees, the paths further away, the railway, the construction site and every other building.

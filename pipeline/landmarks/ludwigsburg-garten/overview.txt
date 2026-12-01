@@ -1,0 +1,9 @@
+Paint image 1 as a clean, SIMPLE isometric illustration in EXACTLY the style of image 3 and of image 1 itself: flat-shaded 3D blocks with a thin dark outline along every edge, each surface one flat colour, low-poly faceted tree crowns with a dark outline, soft even daylight.
+
+The subject is the baroque south garden of the Ludwigsburg palace (part of the Blühendes Barock): a large formal French garden laid out in front of the palace. In image 1 it is only plain lawns and paths. Repaint it as it really is, using image 4 (the real aerial photo, pixel-aligned with image 1) for the TRUE layout of every bed, path and lawn:
+- Next to the palace: the wide terrace of light gravel with its two small fountains, exactly where image 4 shows it.
+- The parterres on both sides of the main axis: ornamental broderie beds of low dark green box hedges drawn in curls and scrolls, filled with light gravel and flowers in soft colours, small clipped cone-shaped yews along their edges, exactly as image 4 lays them out.
+- The large round basin in the middle on the main axis, as in image 1, surrounded by a ring of light gravel.
+- Beyond it, the two big plain rectangular lawns with their thin borders.
+- Straight light gravel paths, and the long double rows of clipped trees (avenues) framing the whole garden, as in image 1 and image 4.
+Everything else (the palace, the streets with their traffic and every building of the city) stays EXACTLY as in image 1; do not move or restyle anything there. Same camera and scale as image 1. No text, lettering, banners, flags, posters, logos or signs anywhere.

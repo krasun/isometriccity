@@ -1,0 +1,8 @@
+Paint image 1 as a clean, SIMPLE isometric illustration in EXACTLY the style of image 3 and of image 1 itself: flat-shaded 3D blocks with a thin dark outline along every edge, each surface one flat colour, low-poly faceted tree crowns with a dark outline, soft even daylight.
+
+The subject is Marienplatz in Stuttgart-Süd, a large open city square. In image 1 it is only a plain beige area. Repaint the square as it really is, using image 4 (the real aerial photo, pixel-aligned with image 1; grey blocks in it are walls it cannot see) for the TRUE outline and position of everything on it:
+- The square itself: wide, light grey-beige stone paving with a subtle large grid of paving joints, a few benches, people walking and sitting, café tables near the buildings.
+- The small round pavilion with its flat circular white roof, exactly where image 4 shows it.
+- The rows and groves of trees along the west and south side of the square, exactly where image 1 and image 4 have them.
+- The rack railway's valley station: its track running out along the south edge of the square onto the bridge over the street, with its simple platform canopy, where image 1 and image 4 show them.
+Everything else (the streets around the square and their traffic, the tram tracks, and every building of the city including those around the square) stays EXACTLY as in image 1; do not move or restyle anything there. Same camera and scale as image 1. No text, lettering, banners, flags, posters, logos, signs or market stalls anywhere.

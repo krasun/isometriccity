@@ -1,0 +1,3 @@
+This is a map of the hill above the old town of Esslingen am Neckar with the Esslinger Burg: a long medieval stone wall with a covered wall walk under a narrow red-brown tiled roof, running up the hill beside a vineyard, with a big round tower (the Dicker Turm) and smaller towers along it.
+- KEEP, pixel for pixel exactly as they are: the whole wall with its covered wall walk and roof along its full length, the Dicker Turm and every other tower and gate of the wall, each down to its foot.
+- REPLACE everything else with one flat solid pure magenta colour #FF00FF: the vineyard, meadows, trees, paths, the houses of the old town, the streets and every other building.
