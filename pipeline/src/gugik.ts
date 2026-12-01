@@ -217,11 +217,11 @@ export async function gugikBuildings(teryt: string[], bbox: number[], geoid: num
 // ---- buildings the 3D models lack ------------------------------------------------------------------------
 const PUWG_SOURCE: Lod2Source = { toLatLon: fromPuwg };
 /** How high a building can plausibly rise above its lowest ground (m): more is a tree over it (fitroof.ts). */
-const capOf = (kind: BuildingKind, storeys: number) =>
+export const capOf = (kind: BuildingKind, storeys: number) =>
   storeys ? storeys * 3.4 + 6 : kind === "small" ? 6 : kind === "other" ? 16 : 45;
 
 /** What an OSM building tag says about the building, in BDOT10k's terms (kind, main function: façades). */
-function osmKind(t: Record<string, string>): [BuildingKind, string] {
+export function osmKind(t: Record<string, string>): [BuildingKind, string] {
   const b = t.building;
   if (/^(garage|garages)$/.test(b)) return ["small", "garaż"];
   if (/^(shed|hut|cabin|farm_auxiliary|barn|stable|cowshed|sty|outbuilding|allotment_house|service|kiosk|toilets)$/.test(b)) return ["small", "budynek gospodarczy"];
@@ -235,12 +235,12 @@ function osmKind(t: Record<string, string>): [BuildingKind, string] {
   return ["other", ""];
 }
 /** OSM buildings that are not a closed building: roofs on posts, ruins, ones that are gone or underground. */
-const notABuilding = (t: Record<string, string>) =>
+export const notABuilding = (t: Record<string, string>) =>
   /^(no|roof|carport|ruins|collapsed|demolished|destroyed|bridge)$/.test(t.building) || t.location === "underground" || Number(t.layer) < 0;
 
 const boxOf = (r: P2[]) => [Math.min(...r.map((p) => p[0])), Math.min(...r.map((p) => p[1])), Math.max(...r.map((p) => p[0])), Math.max(...r.map((p) => p[1]))];
 /** Footprints (PUWG 1992) on a 64 m grid: how much of a new outline they already cover. */
-class Footprints {
+export class Footprints {
   private cells = new Map<number, Array<{ r: P2[]; b: number[] }>>();
   private range(b: number[], f: (k: number) => void) {
     for (let i = Math.floor(b[0] / 64); i <= Math.floor(b[2] / 64); i++) for (let j = Math.floor(b[1] / 64); j <= Math.floor(b[3] / 64); j++) f(i * 100003 + j);

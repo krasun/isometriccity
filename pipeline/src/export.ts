@@ -1277,17 +1277,20 @@ async function main() {
   const inradius = Math.max(...outlines.map((o) => insideDistance([o.reduce((t, p) => t + p[0], 0) / o.length, o.reduce((t, p) => t + p[1], 0) / o.length], o)));
   const fade = Math.min(1, (0.6 * inradius) / EDGE1);
   EDGE0 *= fade; EDGE1 *= fade;
+  const ramp = REGIONS[activeRegion()].outline?.fadePx;
+  if (ramp) EDGE1 = EDGE0 + ramp;
   shape = outlinePixels();
   // areas overlap: each tile from the area it lies deepest inside (its scene has the most context around it)
   const depth = new Map<string, number>();
   const photo = new Map<Key, string>(), art = new Map<Key, string>(), cut = new Map<Key, string>(); // cut: cutout.ts landmarks
+  const real = new Map<Key, string>(); // the realistic view (render --real, preset realView): the map, the render under P
   const attributions = new Set<string>();
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const a of areas) {
     const dir = join(DERIVED, a);
     const m = readJson(join(dir, "manifest.json"));
     (m.attributions as string[]).flatMap((s) => s.split(";")).map((s) => s.trim()).filter(Boolean).forEach((s) => attributions.add(s));
-    for (const [layer, map] of [["render", photo], ["cutout", cut], ["paint", art]] as const) {
+    for (const [layer, map] of [["render", photo], ["render-real", real], ["cutout", cut], ["paint", art]] as const) {
       if (!existsSync(join(dir, layer))) continue;
       for (const f of readdirSync(join(dir, layer)).filter((f) => f.endsWith(".png"))) {
         const [tx, ty] = parse(f.replace(".png", ""));
@@ -1331,7 +1334,7 @@ async function main() {
   await exportRoads(areas, heights); // first: the bridge decks are drawn into the painted tiles
   await exportTrains(areas, heights);
   if (!process.argv.includes("--data-only")) {
-    await exportLayer("map", new Map([...mapOnly, ...photo, ...art, ...cut])); // painted wins; cutouts win over both: cutout.ts lays them on the painted tile where there is one
+    await exportLayer("map", new Map([...mapOnly, ...photo, ...real, ...art, ...cut])); // the realistic view over the render; painted wins; cutouts win over both: cutout.ts lays them on the painted tile where there is one
     await exportLayer("photo", photo);
     if (REGIONS[activeRegion()].life?.foreground) await exportForeground(photo);
     if (mineLevels.length) await exportMine(mineLevels);

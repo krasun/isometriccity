@@ -9,8 +9,9 @@
  * Each crown keeps the top the surface model measured (scene.ts: crown centre = top − 0.85 × radius).
  */
 import * as THREE from "three";
+import { PALM } from "../src/townprops.ts";
 
-type Shape = "round" | "column" | "weeping" | "spruce" | "pine" | "thuja";
+type Shape = "round" | "column" | "weeping" | "spruce" | "pine" | "thuja" | "palm";
 /** xy, z: the crown's horizontal and vertical radius in crown radii; minR, maxR: only crowns that size (m) */
 interface Species { name: string; weight: number; colour: number[]; xy: number; z: number; shape: Shape; bark: number[]; minR?: number; maxR?: number }
 const BARK = [0.42, 0.34, 0.27], BIRCH = [0.88, 0.87, 0.82], PINE_BARK = [0.58, 0.40, 0.28];
@@ -28,6 +29,22 @@ const SPECIES: Species[] = [
   { name: "pine", weight: 6, colour: [0.21, 0.37, 0.23], xy: 1, z: 0.45, shape: "pine", bark: PINE_BARK, minR: 2 },
   { name: "thuja", weight: 6, colour: [0.24, 0.42, 0.21], xy: 0.6, z: 1, shape: "thuja", bark: BARK, maxR: 2.5 },
 ];
+const OLIVE_BARK = [0.47, 0.44, 0.38];
+/** Southern Italian coast: stone pines, planes, holm oaks, cypresses and olives as in Agropoli's own render, a few
+ *  Aleppo pines, carobs, figs and pittosporum; dark, olive, sun-bleached greens. */
+const MEDITERRANEAN: Species[] = [
+  { name: "stone pine", weight: 24, colour: [0.21, 0.32, 0.18], xy: 1.3, z: 0.4, shape: "pine", bark: PINE_BARK, minR: 2 },
+  { name: "plane", weight: 20, colour: [0.40, 0.50, 0.27], xy: 1.05, z: 0.85, shape: "round", bark: OLIVE_BARK, minR: 2.5 },
+  { name: "holm oak", weight: 20, colour: [0.17, 0.26, 0.14], xy: 0.95, z: 0.8, shape: "round", bark: BARK },
+  { name: "cypress", weight: 10, colour: [0.13, 0.21, 0.13], xy: 0.35, z: 1.9, shape: "column", bark: BARK },
+  { name: "olive", weight: 12, colour: [0.48, 0.52, 0.38], xy: 0.85, z: 0.7, shape: "round", bark: OLIVE_BARK, maxR: 4 },
+  { name: "aleppo pine", weight: 5, colour: [0.30, 0.38, 0.22], xy: 0.95, z: 0.6, shape: "pine", bark: PINE_BARK, minR: 2 },
+  { name: "carob", weight: 3, colour: [0.18, 0.28, 0.14], xy: 1.05, z: 0.75, shape: "round", bark: BARK, maxR: 4 },
+  { name: "fig", weight: 3, colour: [0.36, 0.46, 0.22], xy: 1.05, z: 0.75, shape: "round", bark: OLIVE_BARK, maxR: 3 },
+  { name: "pittosporum", weight: 3, colour: [0.24, 0.34, 0.18], xy: 0.6, z: 1, shape: "thuja", bark: BARK, maxR: 2.5 },
+];
+/** Species tables by the preset's `treeSpecies` (styles.ts). */
+export const FLORA = { central: SPECIES, mediterranean: MEDITERRANEAN };
 const VARIANTS = 4;
 
 const hash = (a: number, b: number) => { const h = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return h - Math.floor(h); };
@@ -40,9 +57,9 @@ const mulberry = (seed: number) => () => {
 };
 
 /** A species for a crown at (x, y) of radius r: stands per ~40 m patch, a third picked one by one. */
-function pick(x: number, y: number, r: number): Species {
+function pick(x: number, y: number, r: number, species: Species[]): Species {
   const own = hash(x, y) < 0.33, u = own ? hash(y, x) : hash(Math.floor(x / 40), Math.floor(y / 40));
-  const fits = SPECIES.filter((s) => r >= (s.minR ?? 0) && r <= (s.maxR ?? 99));
+  const fits = species.filter((s) => r >= (s.minR ?? 0) && r <= (s.maxR ?? 99));
   let h = u * fits.reduce((a, s) => a + s.weight, 0);
   for (const s of fits) if ((h -= s.weight) < 0) return s;
   return fits[0];
@@ -146,10 +163,25 @@ function thujaCrown(seed: number) {
   return geometry(b, [0, 1]);
 }
 let GEOMETRY: Record<Shape, THREE.BufferGeometry[]> | null = null;
+/** Palm crown: nine fronds of small lobes arching out from the top and drooping at their tips. */
+function palmCrown(seed: number) {
+  const rng = mulberry(seed), b: Buf = { pos: [], nor: [], tone: [] };
+  lobe(b, [0, 0, 0.3], 0.16, 0.85);
+  for (let k = 0; k < 9; k++) {
+    const a = ((k + rng() * 0.5) / 9) * Math.PI * 2, lift = 0.1 + rng() * 0.25;
+    for (let i = 1; i <= 4; i++) {
+      const t = i / 4;
+      lobe(b, [Math.cos(a) * t, Math.sin(a) * t, 0.3 + lift * t - 0.9 * t * t], 0.17 - 0.03 * t, 0.9 + 0.15 * t, 0.6);
+    }
+  }
+  return geometry(b);
+}
+/** Lungomare palms (scene.ts marks them PALM): a slim trunk to a fan of fronds. */
+const PALM_SPECIES: Species = { name: "palm", weight: 0, colour: [0.38, 0.5, 0.2], xy: 1, z: 0.45, shape: "palm", bark: [0.55, 0.47, 0.36] };
 function geometries() {
   if (GEOMETRY) return GEOMETRY;
   const make = (f: (seed: number) => THREE.BufferGeometry) => Array.from({ length: VARIANTS }, (_, i) => f(i * 7919 + 13));
-  return (GEOMETRY = { round: make((s) => roundCrown(s)), pine: make((s) => roundCrown(s, true)), weeping: make(weepingCrown), column: make(columnCrown), spruce: make(spruceCrown), thuja: make(thujaCrown) });
+  return (GEOMETRY = { round: make((s) => roundCrown(s)), pine: make((s) => roundCrown(s, true)), weeping: make(weepingCrown), column: make(columnCrown), spruce: make(spruceCrown), thuja: make(thujaCrown), palm: make(palmCrown) });
 }
 
 // ---- foliage shader ----------------------------------------------------------------------------------
@@ -196,16 +228,17 @@ function material(sun: THREE.Vector3) {
  * gives the terrain height, `trunkMaterial` draws the trunks (instance colours: bark), `sun` lights the crowns.
  */
 export function richTrees(trees: Array<[number, number, number, number, number?]>, ground: (x: number, y: number) => number,
-  trunkMaterial: THREE.Material, sun: THREE.Vector3): THREE.Object3D[] {
+  trunkMaterial: THREE.Material, sun: THREE.Vector3, species: Species[] = SPECIES, real = false): THREE.Object3D[] {
   const G = geometries(), groups = new Map<THREE.BufferGeometry, Array<[THREE.Matrix4, THREE.Color]>>();
   const trunks: Array<[THREE.Matrix4, THREE.Color]> = [];
   const q = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1);
-  for (const [x, y, r, ch] of trees) {
-    const g = ground(x, y), sp = pick(x, y, r), geo = G[sp.shape][Math.floor(hash(x * 3.1, y * 1.7) * VARIANTS)];
+  for (const [x, y, rr, ch, kind] of trees) {
+    const palm = kind === PALM, r = palm ? Math.min(3.5, Math.max(2.2, rr)) : rr;
+    const g = ground(x, y), sp = palm ? PALM_SPECIES : pick(x, y, r, species), geo = G[sp.shape][Math.floor(hash(x * 3.1, y * 1.7) * VARIANTS)];
     const top = g + ch + r * 0.85; // the measured top
     q.setFromAxisAngle(Z, hash(y * 2.3, x * 5.9) * Math.PI * 2);
     const m = new THREE.Matrix4();
-    let trunkTop = 0, tr = 0.12 + 0.045 * r;
+    let trunkTop = 0, tr = palm ? 0.2 : 0.12 + 0.045 * r;
     if (sp.shape === "spruce" || sp.shape === "thuja") {
       const base = g + (sp.shape === "spruce" ? Math.min(1.2, (top - g) * 0.12) : 0.05), R = Math.max(sp.shape === "spruce" ? 1 : 0.5, r * sp.xy);
       m.compose(new THREE.Vector3(x, y, base), q, new THREE.Vector3(R, R, Math.max(1, top - base)));
@@ -217,7 +250,12 @@ export function richTrees(trees: Array<[number, number, number, number, number?]
       trunkTop = c;
     }
     const j = (k: number) => 0.92 + 0.16 * hash(x + k * 13.1, y - k * 7.7);
-    const col = new THREE.Color(sp.colour[0] * j(0), sp.colour[1] * j(1), sp.colour[2] * j(2));
+    let rgb = [sp.colour[0] * j(0), sp.colour[1] * j(1), sp.colour[2] * j(2)];
+    if (real) { // the realistic view: crowns darker, olive and less saturated, as aerial photos show them
+      const l = 0.3 * rgb[0] + 0.59 * rgb[1] + 0.11 * rgb[2], v = 0.9 + 0.2 * hash(y, x);
+      rgb = rgb.map((q, k) => (l + (q - l) * 0.55) * [0.86, 0.86, 0.7][k] * v);
+    }
+    const col = new THREE.Color(rgb[0], rgb[1], rgb[2]);
     (groups.get(geo) ?? groups.set(geo, []).get(geo)!).push([m, col]);
     if (trunkTop > g) trunks.push([new THREE.Matrix4().makeScale(tr, tr, trunkTop - g).setPosition(x, y, g), new THREE.Color(...(sp.bark as [number, number, number]))]);
   }
@@ -242,7 +280,7 @@ const SHRUBS = [[0.34, 0.52, 0.20], [0.30, 0.47, 0.19], [0.24, 0.41, 0.21], [0.4
  * Instanced bushes and hedges ([x, y, radius, top above the ground]): lobed round bushes from the ground up to
  * their measured top, tall narrow ones (2 m+, under 1.1 m radius) mostly thujas; no trunks.
  */
-export function richBushes(bushes: Array<[number, number, number, number]>, ground: (x: number, y: number) => number, sun: THREE.Vector3): THREE.Object3D[] {
+export function richBushes(bushes: Array<[number, number, number, number]>, ground: (x: number, y: number) => number, sun: THREE.Vector3, real = false): THREE.Object3D[] {
   const G = geometries(), groups = new Map<THREE.BufferGeometry, Array<[THREE.Matrix4, THREE.Color]>>();
   const q = new THREE.Quaternion(), Z = new THREE.Vector3(0, 0, 1);
   for (const [x, y, r, top] of bushes) {
@@ -254,7 +292,9 @@ export function richBushes(bushes: Array<[number, number, number, number]>, grou
     const base = thuja ? SHRUBS[2] : SHRUBS[Math.floor(hash(Math.floor(x / 25), Math.floor(y / 25)) * SHRUBS.length)];
     const j = (k: number) => 0.9 + 0.2 * hash(x + k * 17.3, y - k * 5.1);
     const geo = (thuja ? G.thuja : G.round)[v];
-    (groups.get(geo) ?? groups.set(geo, []).get(geo)!).push([m, new THREE.Color(base[0] * j(0), base[1] * j(1), base[2] * j(2))]);
+    let rgb = [base[0] * j(0), base[1] * j(1), base[2] * j(2)];
+    if (real) { const l = 0.3 * rgb[0] + 0.59 * rgb[1] + 0.11 * rgb[2]; rgb = rgb.map((q, k) => (l + (q - l) * 0.55) * [0.86, 0.86, 0.7][k]); } // as the crowns
+    (groups.get(geo) ?? groups.set(geo, []).get(geo)!).push([m, new THREE.Color(rgb[0], rgb[1], rgb[2])]);
   }
   const out: THREE.Object3D[] = [];
   for (const [geo, list] of groups) {

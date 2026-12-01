@@ -454,6 +454,37 @@ Without a 3D building source a region renders from OSM alone in the styled look:
 roofs from their tags, tree crowns from land cover (`greenery.ts`, `species.ts`), as Zagreb fills its model's gaps.
 Only Tel Aviv keeps the plain render.
 
+**Agropoli** (region `agropoli`, `sources: "campania"`, `look: "styled"`, `style: "cilento"`) on the Cilento coast:
+
+- Data (`campania.ts`, all CC BY 4.0): building footprints from the Agenzia delle Entrate cadastre (traced from
+  its INSPIRE WMS, the WFS serves only parcels; OSM outlines where the cadastre has none, named landmarks keep
+  OSM's), each with a roof fitted to the MASE PST LiDAR surface model (`fitroof.ts`, in UTM 33N), PST 2 m terrain
+  (the Regione Campania CTR 2020 5 m DTM where the LiDAR has no data, Copernicus at sea), tree crowns from PST
+  DSM − DTM, and what each building is (church, castle, tower, ruin) from the CTR 2020 Database Topografico.
+  Without a photo, roofs take a tile, terrace or sheet-metal colour from a mix by district and footprint size;
+  the old town (`oldTown`) has older, darker tile.
+- Look: styled, preset "cilento" (`styles.ts`): warm plaster palettes, short eaves, the poland preset's detail
+  without its orthophoto features.
+- PST and CTR are downloaded by hand (no API): from the [Banca Dati PST](https://sim.mase.gov.it/pst/) the DTM and
+  DSM First 2×2 m sheets over the area, unzipped (GeoTIFF) into `data/raw/pst/extracted/`; from
+  [geomaps.regione.campania.it](https://geomaps.regione.campania.it) (`PRODOTTI_CARTOGRAFICI`) the `DTM_ASC_5K`
+  sheets into `data/raw/ctr2020/extracted/dtm/*.asc` and each comune's `DBT_5k_COMUNI` into
+  `data/raw/ctr2020/extracted/dbt/<comune>/` (the `DBT` folder, at any depth below it).
+- Areas: `agropoli` (the town, ~6 × 6 km: Trentova to the north end of the lungomare) and `agropoli-borgo` (a test
+  patch: the castle, the Borgo Medievale and the Porta Monumentale).
+- The map is the realistic view (`render --real`, into `render-real/`); the plain render is the raw view (`P`).
+  The whole town needs a 12 GB Node heap in `scene` and `render` (`NODE_OPTIONS=--max-old-space-size=12288`).
+
+```sh
+npm run fetch -- agropoli-borgo               # cadastre footprints (WMS, traced), OSM
+npm run ground -- agropoli-borgo && npm run scene -- agropoli-borgo
+npm run render -- agropoli-borgo -j 2         # the plain render (raw view)
+npm run render -- agropoli-borgo -j 2 --real  # the realistic view (the map)
+npm run export -- agropoli-borgo
+
+NODE_OPTIONS=--max-old-space-size=12288 npm run scene -- agropoli   # the whole town
+```
+
 ## Licence
 
 Code: [MIT](LICENSE). Map imagery and videos: CC BY 4.0 together with the data credits

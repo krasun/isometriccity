@@ -4,9 +4,11 @@
  * shared building blocks are in landmarks/shapes.ts. Shapes come from published dimensions; the Wikimedia
  * Commons photos in ATTRIBUTION.md were only looked at for proportions and colours.
  */
+import * as agropoli from "./landmarks/agropoli.ts";
 import * as stuttgart from "./landmarks/stuttgart.ts";
 import { graduationTower } from "./landmarks/structures.ts";
 import * as wieliczka from "./landmarks/wieliczka.ts";
+import * as zagreb from "./landmarks/zagreb.ts";
 import { CLAD, lathe, type P2, type Piece } from "./landmarks/shapes.ts";
 
 export { lathe, type Piece };
@@ -74,7 +76,7 @@ export function arcade(b: { wall: number[]; base: number; footprint: P2[]; heigh
 }
 
 /** Looks for named landmarks whose OSM tags are missing or off: merged over the building's OSM tags (scene.ts). */
-export const LOOKS: Record<string, Record<string, string>> = { ...stuttgart.LOOKS, ...wieliczka.LOOKS };
+export const LOOKS: Record<string, Record<string, string>> = { ...stuttgart.LOOKS, ...wieliczka.LOOKS, ...agropoli.LOOKS };
 /** Colonnades carved into LoD2 blocks (arcade). */
 export const ARCADES: Record<string, Arcade> = { ...stuttgart.ARCADES };
 /** Towers and monuments replaced as a whole: model at the centre of the OSM outline, standing on `base`. */
@@ -103,9 +105,16 @@ export const STRUCTURES: Structure[] = [
  */
 export type Placed = {
   name: string; at: [number, number]; clear: number; cut?: number; building?: { wall?: number[]; roof?: number[]; style?: number };
+  /** footprints holding the point or within this many metres of it go: the model stands there instead */
+  replace?: number;
   model: (c: P2, base: number, ground: number) => Piece[];
 };
-export const PLACED: Placed[] = [...wieliczka.PLACED];
+export const PLACED: Placed[] = [...wieliczka.PLACED, ...agropoli.PLACED];
+export { NOT_BUILDINGS, PAVED_PARKS, vault } from "./landmarks/agropoli.ts";
+/** Hand-placed spots of a region's town props (preset townProps; scene.ts). */
+export const TOWN_SPOTS: Record<string, typeof agropoli.SPOTS> = { agropoli: agropoli.SPOTS };
 
-// Zagreb (landmarks/zagreb.ts): looks set directly, rebuilt LoD2 landmarks, the market umbrellas
-export { PAINT, REBUILDS, UMBRELLAS, umbrellas, type MeshRef, type RebuildCtx } from "./landmarks/zagreb.ts";
+/** Looks set directly by name (wall, roof, façade style): Zagreb's and Agropoli's landmarks. */
+export const PAINT = { ...zagreb.PAINT, ...agropoli.PAINT };
+// Zagreb (landmarks/zagreb.ts): rebuilt LoD2 landmarks, the market umbrellas
+export { REBUILDS, UMBRELLAS, umbrellas, type MeshRef, type RebuildCtx } from "./landmarks/zagreb.ts";

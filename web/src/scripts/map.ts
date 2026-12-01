@@ -3,6 +3,7 @@ import OpenSeadragon from "openseadragon";
 import type { Traffic } from "./traffic.ts";
 import type { Trains } from "./trains.ts";
 import type { Cats } from "./cats.ts";
+import type { Walkers } from "./walkers.ts";
 import type { Planes, Parrots, Pigeons, Airport, LightAircraft, Signs } from "./sky.ts";
 import type { AirportTraffic } from "./airport.ts";
 import type { Pigeons as PeckingPigeons } from "./pigeons.ts";
@@ -12,6 +13,7 @@ import type { Fly } from "./fly.ts";
 import type { Clouds } from "./clouds.ts";
 import type { SearchItem } from "./search.ts";
 import { CAMERA, ecefToEnu, llhToEcef, llhToPixel, useRegion } from "../../../pipeline/src/camera.ts";
+import { GUIDES } from "../../../pipeline/src/guides.ts";
 import { CITIES, REGIONS } from "../../../pipeline/src/places.ts";
 declare const __TILES_ORIGIN__: string; // TILES_ORIGIN from .env, injected by astro.config.mjs
 
@@ -143,6 +145,7 @@ const globalToViewport = (x: number, y: number) => base().imageToViewportCoordin
 let showBorders = false, showTraffic = true;
 const heading = (world.camera.headingDeg * Math.PI) / 180;
 let trains: Trains | null = null;
+let walkers: Walkers | null = null;
 let traffic: Traffic | null = null, cats: Cats | null = null, parrots: Parrots | null = null, pigeons: Pigeons | null = null, planes: Planes | null = null;
 /** pigeons pecking on a square and taking off (life.pigeons; pigeons.ts), apart from the flocks wheeling over squares (sky.ts) */
 let pecking: PeckingPigeons | null = null;
@@ -202,6 +205,16 @@ const effects = REGIONS[REGION]?.effects ?? {};
 // cloud shadows drifting over the map (effects.clouds; clouds.ts)
 let clouds: Clouds | null = null;
 if (effects.clouds) import("./clouds.ts").then(({ Clouds: C }) => { clouds = new C(world.enu2px); Object.assign(window as object, { __clouds: clouds }); });
+// the region's landmarks and neighbourhoods in a side panel (effects.guide; guide.ts, pipeline/src/guides.ts)
+let guide: import("./guide.ts").Guide | null = null;
+if (effects.guide && GUIDES[REGION]) import("./guide.ts").then(({ Guide }) => {
+  guide = new Guide(GUIDES[REGION], { go: goTo, project: (lat, lon, msl) => llhToPixel(lat, lon, msl + REGIONS[REGION].geoidM) });
+  viewer.addHandler("canvas-click", (e) => {
+    const dpr = window.devicePixelRatio || 1, ev = e as unknown as { quick: boolean; position: { x: number; y: number }; preventDefaultAction: boolean };
+    if (ev.quick && guide?.click(ev.position.x * dpr, ev.position.y * dpr, toScreen, dpr)) ev.preventDefaultAction = true;
+  });
+  Object.assign(window as object, { __guide: guide });
+});
 // finding streets and places (effects.search; search.ts)
 if (effects.search && files.search) Promise.all([import("./search.ts"), json<SearchItem[]>(files.search)]).then(([{ Search }, items]) => new Search(items, { go: goTo }));
 let lightAircraft: LightAircraft | null = null, airport: AirportTraffic | null = null, signs: Signs | null = null;
@@ -211,11 +224,11 @@ function loadAnimations() {
   if (animationsRequested) return;
   animationsRequested = true;
   Promise.all([
-    import("./traffic.ts"), import("./cats.ts"), import("./sky.ts"), import("./roads.ts"), import("./pigeons.ts"),
+    import("./traffic.ts"), import("./cats.ts"), import("./sky.ts"), import("./roads.ts"), import("./pigeons.ts"), import("./walkers.ts"),
     fetch(`${BASE}/data/${files.roads ?? "roads.json"}`).then((r) => (r.ok ? r.json() : [])),
     files.trains ? Promise.all([import("./trains.ts"), fetch(`${BASE}/data/${files.trains}`).then((r) => (r.ok ? r.json() : null))]) : null,
     files.airport ? Promise.all([import("./airport.ts"), fetch(`${BASE}/data/${files.airport}`).then((r) => (r.ok ? r.json() : null))]) : null,
-  ]).then(([{ Traffic }, { Cats }, { Planes, Parrots, Pigeons, LightAircraft, Signs }, { decodeRoads }, { Pigeons: Pecking }, data, rail, taxi]) => {
+  ]).then(([{ Traffic }, { Cats }, { Planes, Parrots, Pigeons, LightAircraft, Signs }, { decodeRoads }, { Pigeons: Pecking }, { Walkers: People }, data, rail, taxi]) => {
     const roads = decodeRoads(data, !files.trains); // no trains: exported before terrain road heights
     if (rail?.[1]) trains = new rail[0].Trains(rail[0].decodeTrains(rail[1]), world.enu2px, [Math.sin(heading), Math.cos(heading)], REGIONS[REGION].rail?.stock);
     // with the taxi network the airliners land, park and take off again; without it they fade out on the runway
@@ -229,6 +242,8 @@ function loadAnimations() {
     const life = REGIONS[REGION]?.life;
     if (roads.length) traffic = new Traffic(roads, world.enu2px, [Math.sin(heading), Math.cos(heading)], 1, { detailed: life?.vehicles === "detailed", coaches: life?.coaches });
     if (roads.length) cats = new Cats(roads, world.enu2px);
+    if (roads.length && life?.walkers?.length) // people on the pavements of the busy spots
+      walkers = new People(roads, world.enu2px, life.walkers.map((c) => ({ r: c.r, path: c.path.map(([lat, lon]) => ecefToEnu(llhToEcef(lat, lon, 0)).slice(0, 2) as [number, number]) })));
     if (traffic && trains && REGIONS[REGION].rail) traffic.yieldTo(trains); // Zagreb's trams share the streets
     if (roads.length && life?.pigeons?.length) { // the paving's height: the nearest road sample's
       const ground = (x: number, y: number) => {
@@ -257,7 +272,7 @@ function loadAnimations() {
       if (Number.isFinite(u)) roosts.push([e, n, u]); // no street near: the square is outside the exported areas
     }
     if (roosts.length) pigeons = new Pigeons(world.enu2px, roosts);
-    Object.assign(window as object, { __trains: trains, __traffic: traffic, __cats: cats, __parrots: parrots, __pigeons: pigeons, __pecking: pecking, __planes: planes, __lightAircraft: lightAircraft, __airport: airport, __signs: signs });
+    Object.assign(window as object, { __trains: trains, __traffic: traffic, __cats: cats, __walkers: walkers, __parrots: parrots, __pigeons: pigeons, __pecking: pecking, __planes: planes, __lightAircraft: lightAircraft, __airport: airport, __signs: signs });
   });
 }
 setTimeout(loadAnimations, 6000); // slow connection: don't wait for every tile forever
@@ -331,6 +346,10 @@ function frame(t: number) {
     cats.step(dt);
     cats.draw(ctx, toScreen, px, [0, 0, w, hgt]);
   }
+  if (walkers && above && px >= 0.5) {
+    walkers.step(dt);
+    walkers.draw(ctx, toScreen, px, [0, 0, w, hgt]);
+  }
   if (pecking && above) { // they keep pecking (and taking off) out of sight too: cheap
     pecking.step(dt);
     pecking.draw(ctx, toScreen, px, [0, 0, w, hgt]);
@@ -349,6 +368,7 @@ function frame(t: number) {
     else { fly.step(dt); fly.draw(ctx, toScreen); }
   }
   mine?.draw(ctx, toScreen, px, dpr, [0, 0, w, hgt]);
+  if (guide && !mine?.underground) guide.draw(ctx, toScreen, dpr, px, t);
   if (mark && !mine?.underground) drawMark(dpr, t);
   if (showBorders || k / dpr < 0.05) drawBorders(dpr); // borders appear automatically far out
   lastT = t;
@@ -470,7 +490,11 @@ document.getElementById("credits")!.innerHTML = [
         `<a href="https://data.gov.hr/otvorena-dozvola">Otvorena dozvola</a>, izmijenjeno`]
       : REGION === "wieliczka" // GUGiK (PZGiK material, CC BY 4.0) requires this notice: "prepared from the national geodetic and cartographic resource"
         ? [`Opracowano na podstawie materiałów państwowego zasobu geodezyjnego i kartograficznego (<a href="https://www.geoportal.gov.pl/">GUGiK</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)`]
-        : [`<a href="https://opendatasource.tel-aviv.gov.il/">Tel Aviv-Yafo Municipality</a>`]),
+        : REGION === "agropoli" // cadastre, PST LiDAR and CTR 2020, each CC BY 4.0
+          ? [`Edifici: <a href="https://www.agenziaentrate.gov.it/portale/web/guest/schede/fabbricatiterreni/consultazione-cartografia-catastale">Agenzia delle Entrate, cartografia catastale</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)`,
+            `LiDAR: <a href="https://gn.mase.gov.it/portale/distribuzione-dati-pst">MASE, Piano Straordinario di Telerilevamento</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)`,
+            `<a href="https://geomaps.regione.campania.it">Regione Campania, CTR 2020</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)`]
+          : [`<a href="https://opendatasource.tel-aviv.gov.il/">Tel Aviv-Yafo Municipality</a>`]),
   `<span title="© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA">Copernicus DEM</span>`,
   // the salt mine's levels (mine.ts): Hondius's 1645 plan; the facts' sources are listed in the mine panel
   ...(files.mine ? [`Salt mine: plan by <a href="https://commons.wikimedia.org/wiki/File:Wieliczka_Salt_Mines_2.jpg">W. Hondius, 1645</a> (public domain)`] : []),
@@ -484,6 +508,8 @@ document.getElementById("credits")!.innerHTML = [
       ? `Made by <a href="https://zeropointstudio.io">Andrej Šimunaj</a> with <a href="https://dmytrokrasun.com">Dmytro Krasun</a>`
       : REGION === "wieliczka" // the Wieliczka region was built by Maciek Chmura
         ? `Made by <a href="https://maciek.cloud/">Maciek Chmura</a> with <a href="https://dmytrokrasun.com">Dmytro Krasun</a>`
-        : `Made by <a href="https://dmytrokrasun.com">Dmytro Krasun</a>`,
+        : REGION === "agropoli" // the Agropoli region was built by Gaetano Chiriaco
+          ? `Made by <a href="https://github.com/gaetanochiriaco">Gaetano Chiriaco</a> with <a href="https://dmytrokrasun.com">Dmytro Krasun</a>`
+          : `Made by <a href="https://dmytrokrasun.com">Dmytro Krasun</a>`,
 // each credit stays on one line; the separator rides at the end of the previous one so no line starts with "·"
 ].map((c, i, all) => `<span class="credit">${c}${i < all.length - 1 ? " ·" : ""}</span>`).join(" ");

@@ -45,9 +45,19 @@ export interface StylePreset {
   /** Lawns and gardens where the orthophoto is green (ground.ts, lawns.ts; sources with an orthophoto: gugik),
    *  over the plain residential, commercial and campus land; false: that land is one flat colour. */
   lawns: boolean;
+  /** Unmapped ground classed from open data (opencover.ts: Sentinel-2 NDVI, ESA WorldCover, the source's surface model):
+   *  gardens, dry ground, paved yards and pools added, mapped parks and paving corrected, bare steep slopes as rock;
+   *  vegetation drawn with a speckle, embankments as hachures, field ditches (page/ground.ts). */
+  landCover: boolean;
+  /** A seaside town's props (townprops.ts): moored boats, lido umbrellas, scogliere blocks, shop fronts, civic signs and
+   *  flags, park benches and flowerbeds, graves, market stalls, grandstand crowds, lungomare palms. */
+  townProps: boolean;
   /** Trees of several lobes, species shapes (birches, poplars, willows, spruces, pines, thujas…) and foliage
    *  shading (page/trees.ts); false: one lumpy ball per broadleaf crown. */
   richTrees: boolean;
+  /** With `richTrees`: the species table (page/trees.ts FLORA): "central" a Central European town's, "mediterranean"
+   *  the southern Italian coast's (olives, holm oaks, stone pines, cypresses). */
+  treeSpecies: "central" | "mediterranean";
   /** Bushes and hedges from the low surface model (0.7–3.5 m) where the orthophoto is green (gugik.ts bushes,
    *  drawn by page/trees.ts; sources gugik). */
   bushes: boolean;
@@ -81,12 +91,18 @@ export interface StylePreset {
    *  (sheet metal) ones with standing seams down the slope, brick chimneys on homes' pitched roofs; false: plain tile
    *  courses, no chimneys. */
   roofDetail: boolean;
+  /** Share of roofs (not sheds and halls) with solar panels (page/renderer.ts). */
+  solarRoofs: number;
   /** Lessons from AI repaints of the render (Stuttgart): the ground in the painted house style (green gardens and
    *  parks, one dark asphalt with an ink kerb line, kerb shadows, bold markings, rounded inside corners; ponds with a
    *  shore path; runways with markings and lights, mown grass strips; tracks on shared gravel beds with bold rails,
    *  rail yards, platforms; page/ground.ts), bigger two-casement windows with stone surrounds and storey cornices,
    *  darker bark and (without `trunks`) crowns stretched into ovals over a short trunk (page/renderer.ts). */
   repaint: boolean;
+  /** A second, realistic view (`render --real`; exported as the map, this look under P): the ground shaded as open
+   *  data shows it (darker grained vegetation, khaki soil, limestone crags, a drawn sea with swell), sun shadows of
+   *  this colour, ambient occlusion but no ink or paper. null: the region has one view. */
+  realView: { castShadow: [number, number, number] } | null;
   /** The post pass's ink: outlines darken a pixel by up to `strength` where the depth creases by `from` m (none) to `to`
    *  m (full) over 2 px; ambient occlusion darkens a fully occluded corner by `ao`. */
   ink: { strength: number; from: number; to: number; ao: number };
@@ -100,9 +116,17 @@ const PL_HOMES = [
   [0.66, 0.67, 0.69],
 ];
 
+/** Cilento plaster (Agropoli): the old town's ochre, yellow, Pompeian red, pink and ivory; newer homes paler. */
+const IT_OLD = [
+  [0.84, 0.63, 0.34], [0.89, 0.71, 0.37], [0.69, 0.31, 0.23], [0.87, 0.64, 0.59], [0.92, 0.87, 0.76], [0.81, 0.54, 0.31], [0.90, 0.78, 0.58], [0.79, 0.47, 0.30], [0.85, 0.70, 0.49],
+];
+const IT_NEW = [
+  [0.91, 0.84, 0.71], [0.85, 0.76, 0.63], [0.90, 0.73, 0.56], [0.81, 0.78, 0.72], [0.93, 0.89, 0.82], [0.83, 0.61, 0.47], [0.88, 0.79, 0.64], [0.78, 0.71, 0.60],
+];
+
 export const STYLES = {
   /** Stuttgart (the first styled region): contact shadows only. */
-  stuttgart: { castShadow: null, walls: null, monumental: [], eaves: null, trunks: false, streetDetail: false, lawns: false, richTrees: false, bushes: false, bridgeDetail: false, powerLines: false, playgrounds: false, waterDetail: false, parkedCars: false, barriers: false, streetLamps: false, roofsOnPosts: false, streetFurniture: false, closedLines: true, roofDetail: false, repaint: true, ink: { strength: 0.75, from: 0.35, to: 1.2, ao: 0.38 } },
+  stuttgart: { castShadow: null, walls: null, monumental: [], eaves: null, trunks: false, streetDetail: false, lawns: false, landCover: false, townProps: false, richTrees: false, treeSpecies: "central", bushes: false, bridgeDetail: false, powerLines: false, playgrounds: false, waterDetail: false, parkedCars: false, barriers: false, streetLamps: false, roofsOnPosts: false, streetFurniture: false, closedLines: true, roofDetail: false, solarRoofs: 0.22, repaint: true, realView: null, ink: { strength: 0.75, from: 0.35, to: 1.2, ao: 0.38 } },
   /** Polish towns (Wieliczka): cool, soft cast shadows, the shade side of a sunny day. */
   poland: {
     castShadow: [0.60, 0.64, 0.80],
@@ -122,7 +146,10 @@ export const STYLES = {
     trunks: true,
     streetDetail: true,
     lawns: true,
+    landCover: false,
+    townProps: false,
     richTrees: true,
+    treeSpecies: "central",
     bushes: true,
     bridgeDetail: true,
     powerLines: true,
@@ -135,8 +162,47 @@ export const STYLES = {
     streetFurniture: true,
     closedLines: true,
     roofDetail: true,
+    solarRoofs: 0.22,
     repaint: false,
+    realView: null,
     // crisper: lines from smaller creases and darker, deeper corners
+    ink: { strength: 0.9, from: 0.2, to: 0.75, ao: 0.55 },
+  },
+  /** Southern Italian coast (Agropoli): warm plaster, short eaves, the poland preset's detail without its
+   *  orthophoto features (lawns, bushes). */
+  cilento: {
+    castShadow: null, // contact shadows only, as Agropoli's plain render; sun shadows belong to its realistic view
+    walls: {
+      0: IT_OLD,
+      1: [...IT_OLD, ...IT_NEW], // flat-roofed homes: the old town's colours too, some paler
+      // churches and public buildings: cream, travertine, pale ochre
+      2: [[0.92, 0.88, 0.78], [0.87, 0.83, 0.74], [0.90, 0.78, 0.56], [0.95, 0.93, 0.88]],
+      6: [[0.92, 0.88, 0.78], [0.87, 0.83, 0.74], [0.95, 0.93, 0.88]],
+    },
+    monumental: ["church"],
+    eaves: { overhang: 0.3, verge: 0.15, gutters: false },
+    trunks: true,
+    streetDetail: true,
+    lawns: false,
+    landCover: true,
+    townProps: true,
+    richTrees: true,
+    treeSpecies: "mediterranean",
+    bushes: false,
+    bridgeDetail: true,
+    powerLines: true,
+    playgrounds: true,
+    waterDetail: true,
+    parkedCars: true,
+    barriers: true,
+    streetLamps: true,
+    roofsOnPosts: true,
+    streetFurniture: true,
+    closedLines: true,
+    roofDetail: true,
+    solarRoofs: 0.06, // an old coastal town: a few panels and solar water heaters, not every fifth roof
+    repaint: false,
+    realView: { castShadow: [0.56, 0.58, 0.68] }, // warm Mediterranean shade
     ink: { strength: 0.9, from: 0.2, to: 0.75, ao: 0.55 },
   },
 } satisfies Record<string, StylePreset>;

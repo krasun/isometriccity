@@ -127,6 +127,9 @@ export const FILTERS = {
       || /^(bench|waste_basket|shelter)$/.test(t.amenity ?? "") || t.man_made === "flagpole" || /^(column|billboard)$/.test(t.advertising ?? "")
       || /^(wayside_shrine|wayside_cross|memorial)$/.test(t.historic ?? "")))
     || (type === "way" && (/^(roof|carport)$/.test(t.building ?? "") || t.amenity === "shelter"))) as OsmFilter,
+  /** shops and cafés, public buildings, grandstands and treatment works (preset townProps) */
+  town: ((_type, t) => !!t.shop || /^(cafe|bar|pub|restaurant|fast_food|ice_cream|pharmacy|bank|hospital|school|kindergarten|college|university|police|townhall|courthouse|post_office|theatre|library|arts_centre|marketplace)$/.test(t.amenity ?? "")
+    || t.office === "government" || t.tourism === "museum" || t.building === "grandstand" || t.man_made === "wastewater_plant") as OsmFilter,
   /** fences, walls, hedges and rails as lines (preset barriers) */
   barriers: ((type, t) => type === "way" && /^(fence|wall|hedge|retaining_wall|guard_rail|noise_barrier|city_wall)$/.test(t.barrier ?? "")) as OsmFilter,
   /** parking lots, bays and stalls (preset parkedCars) */

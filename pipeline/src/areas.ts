@@ -115,6 +115,14 @@ export const AREAS: Record<string, Area> = {
   ...Object.fromEntries(MINE_LEVELS.map((id) => [`wieliczka-mine-${id}`, { title: `Salt mine · level ${id}`, region: "wieliczka", bbox: MINE_BBOX, mine: id }])),
   /** the first level on Hondius's 1645 plan (mine.ts build1645) */
   "wieliczka-mine-1645": { title: "Salt mine · level I in 1645", region: "wieliczka", bbox: MINE_BBOX, mine: "1645" },
+  /** Agropoli test patch: the castle, the Borgo Medievale, Porta Monumentale and the Scaloni, the port's root (~1 km). */
+  /** Agropoli: the town within the region's outline, Trentova to the north end of the lungomare (~6 × 6 km). */
+  agropoli: { title: "Agropoli", region: "agropoli", bbox: [40.330, 14.950, 40.383, 15.022] },
+  /** Agropoli east and south: Madonna del Carmine, Fuonti, Frascinelle and Moio, beyond the first area's bbox. */
+  "agropoli-est": { title: "Agropoli · est e sud", region: "agropoli", bbox: [40.317, 14.974, 40.360, 15.040] },
+  /** Agropoli's sea: the water the map edge fades over, west and north of the coast. */
+  "agropoli-mare": { title: "Agropoli · mare", region: "agropoli", bbox: [40.320, 14.925, 40.392, 14.985] },
+  "agropoli-borgo": { title: "Agropoli · Borgo Medievale", region: "agropoli", bbox: [40.3485, 14.981, 40.3575, 14.993] },
 };
 
 /** Look up an area and switch the camera to its region: call before any projection. */

@@ -9,13 +9,16 @@
  * data/raw/<area>/osm.json               OSM buildings + trees (outside Tel Aviv-Yafo coverage; none where LoD2
  *                                        has the buildings), roof/facade looks + landmarks (styled regions)
  * data/raw/<area>/osm_parts.json         OSM building:parts (Tel Aviv-Yafo: towers on podiums)
- * data/raw/<area>/osm-buildings.json     every OSM building (sources "gugik": the ones the 3D models and BDOT10k lack)
+ * data/raw/<area>/osm-buildings.json     every OSM building (sources "gugik": the ones the 3D models and BDOT10k lack;
+ *                                        "campania": named landmarks, and the ones the cadastre lacks)
+ * data/raw/<area>/catasto.json           Agenzia delle Entrate cadastre footprints (sources "campania"; campania.ts)
  * data/raw/<area>/osm-power.json         OSM high-voltage power lines and their towers (preset powerLines)
  * data/raw/<area>/osm-play.json          OSM playgrounds and their equipment (preset playgrounds)
  * data/raw/<area>/osm-water.json         OSM rivers, streams, canals, ditches and drains as lines (preset waterDetail)
  * data/raw/<area>/osm-parking.json       OSM parking lots, bays and stalls (preset parkedCars)
  * data/raw/<area>/osm-barriers.json      OSM fences, walls, hedges, guard rails (preset barriers)
  * data/raw/<area>/osm-furniture.json     OSM street lamps, roofs on posts, shelters, benches, shrines… (presets streetLamps …)
+ * data/raw/<area>/osm-town.json          OSM shops, public buildings, grandstands, treatment works (preset townProps)
  * data/raw/<area>/roads.json             OSM drivable roads (for the traffic animation)
  * data/raw/<area>/rails.json             OSM rail routes (S-Bahn, regional, Stadtbahn…) and their tracks (trains), funiculars
  * data/raw/<area>/ground.json            OSM ground surface: roads/paths, landuse, parks, water,
@@ -26,6 +29,8 @@
  * data/raw/gugik/                        GUGiK LoD2, LoD1 2024, BDOT10k (per powiat), NMT and NMPT sheets
  *                                        (regions with sources "gugik"; see gugik.ts)
  *
+ * data/raw/pst/extracted, ctr2020/extracted   MASE PST LiDAR and Regione Campania CTR 2020, downloaded by hand
+ *                                        (sources "campania"; README "Agropoli")
  * data/raw/zg3d/*.zip                    City of Zagreb ZG3D 2022 LoD2 buildings, one Shapefile per district
  *                                        (regions with sources "zg3d"; see zg3d.ts)
  *
@@ -36,6 +41,7 @@ import { join } from "node:path";
 import { openArea } from "./areas.ts";
 import { LOOKS, STRUCTURES, TOWERS } from "./landmarks.ts";
 import { download } from "./lgl.ts";
+import { fetchCatasto } from "./campania.ts";
 import { fetchGugik } from "./gugik.ts";
 import { FILTERS, downloadExtract, localOsm, type OsmFilter } from "./osmlocal.ts";
 import { overpass } from "./overpass.ts";
@@ -91,7 +97,7 @@ const name = process.argv[2] ?? "tlv-core";
 const area = openArea(name);
 const sources = REGIONS[area.region].sources;
 /** Buildings come from LoD2 and tree crowns from a surface model (data), not from OSM. */
-const LOD2 = sources === "lgl" || sources === "gugik";
+const LOD2 = sources === "lgl" || sources === "gugik" || sources === "campania";
 /** Styled look (places.ts `look`): OSM roof/facade colours, tall towers and landmarks on top of the LoD2 meshes. */
 const STYLED = REGIONS[area.region].look === "styled";
 const extract = REGIONS[area.region].osmExtract;
@@ -117,6 +123,10 @@ if (sources === "lgl") {
 }
 if (sources === "gugik") await fetchGugik(REGIONS[area.region].teryt ?? [], area.bbox);
 if (sources === "zg3d") await downloadZg3d();
+if (sources === "campania") {
+  const [s, w, n, e] = area.bbox, m = 0.002; // as scene.ts: buildings centred just outside reach into edge tiles
+  console.log(`  catasto: ${(await fetchCatasto(dir, [s - m, w - m, n + m, e + m])).length} footprints`);
+}
 if (!existsSync(join(dir, "osm.json"))) {
   const [s, w, n, e] = area.bbox;
   const b = `(${s},${w},${n},${e})`;
@@ -150,9 +160,9 @@ out body geom;`);
   writeFileSync(join(dir, "osm_parts.json"), JSON.stringify(data));
   console.log(`  osm building parts: ${data.elements.length}`);
 }
-// GUGiK: every building, for those the 3D models and BDOT10k lack (gugik.ts); kept apart from osm.json, which
-// holds what the look takes from OSM
-if (sources === "gugik" && !existsSync(join(dir, "osm-buildings.json"))) {
+// GUGiK, Campania: every building, for those the 3D models, BDOT10k or the cadastre lack (gugik.ts, campania.ts);
+// kept apart from osm.json, which holds what the look takes from OSM
+if ((sources === "gugik" || sources === "campania") && !existsSync(join(dir, "osm-buildings.json"))) {
   const [s, w, n, e] = area.bbox, b = `(${s},${w},${n},${e})`;
   const data = await osmQuery(`[out:json][timeout:300];
 (way["building"]${b}; relation["building"]${b};);
@@ -190,6 +200,16 @@ if (STYLED && (STYLE.streetLamps || STYLE.roofsOnPosts || STYLE.streetFurniture)
 out body geom;`, area.bbox, FILTERS.furniture);
   writeFileSync(join(dir, "osm-furniture.json"), JSON.stringify(data));
   console.log(`  osm furniture: ${data.elements.length} elements`);
+}
+// a seaside town's props (preset townProps): shop fronts, civic signs and flags, grandstands, treatment works
+if (STYLED && STYLE.townProps && !existsSync(join(dir, "osm-town.json"))) {
+  const [s, w, n, e] = area.bbox, b = `(${s},${w},${n},${e})`;
+  const data = await osmQuery(`[out:json][timeout:300];
+(nwr["shop"]${b}; nwr["amenity"~"^(cafe|bar|pub|restaurant|fast_food|ice_cream|pharmacy|bank|hospital|school|kindergarten|college|university|police|townhall|courthouse|post_office|theatre|library|arts_centre|marketplace)$"]${b};
+ nwr["office"="government"]${b}; nwr["tourism"="museum"]${b}; way["building"="grandstand"]${b}; nwr["man_made"="wastewater_plant"]${b};);
+out body geom;`, area.bbox, FILTERS.town);
+  writeFileSync(join(dir, "osm-town.json"), JSON.stringify(data));
+  console.log(`  osm town: ${data.elements.length} elements`);
 }
 // the look's fences, walls and hedges (preset barriers)
 if (STYLED && styleOf(REGIONS[area.region].style).barriers && !existsSync(join(dir, "osm-barriers.json"))) {

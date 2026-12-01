@@ -16,9 +16,10 @@ type Pt = [number, number];
 export function outlineLatLon(region = activeRegion()): Pt[][] | null {
   const R = REGIONS[region], o = R.outline;
   if (!o) return null;
-  if (!R.osmExtract) throw new Error(`${region}: outline needs osmExtract`);
+  if (o.relations.length && !R.osmExtract) throw new Error(`${region}: outline relations need osmExtract`);
   const rings: Pt[][] = [];
-  for (const id of o.relations) rings.push(...relationRings(R.osmExtract, id).map((r) => o.clip ? clipRing(r, o.clip) : r));
+  for (const id of o.relations) rings.push(...relationRings(R.osmExtract!, id).map((r) => o.clip ? clipRing(r, o.clip) : r));
+  for (const p of o.polygons ?? []) rings.push(p.map(([lat, lon]) => [lat, lon] as Pt));
   for (const r of rings) if (r.length > 1 && r[0][0] === r.at(-1)![0] && r[0][1] === r.at(-1)![1]) r.pop(); // GeoJSON repeats the first vertex
   for (let i = rings.length - 1; i >= 0; i--) if (rings[i].length < 3) rings.splice(i, 1); // wholly outside the clip
   for (const [s, w, n, e] of o.add ?? []) rings.push([[s, w], [s, e], [n, e], [n, w]]);

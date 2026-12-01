@@ -13,13 +13,15 @@ export interface Feature { k: string; r?: P2[][]; l?: P2[]; w?: number; o?: 1; n
 interface Objects { b: Array<[P2[], number, number, number | null]>; t: Array<[number, number, number, number, number?]> }
 
 const FILL: Record<string, string> = {
-  residential: "#dcd5c6", commercial: "#dfdbd2", industrial: "#cfcbc2", railyard: "#cfcbc2", campus: "#e1dacb",
+  residential: "#dcd5c6", commercial: "#dfdbd2", industrial: "#cfcbc2", railyard: "#cfcbc2", railbed: "#bdb7aa", campus: "#e1dacb",
   farm: "#c9cd8c", dirt: "#d2b98f", cemetery: "#b2c798",
-  park: "#9dcb6c", wood: "#73a851", scrub: "#adbb7b", sand: "#eedbab", pitch: "#6db35a", track: "#c97a5c",
+  park: "#9dcb6c", wood: "#73a851", scrub: "#adbb7b", sand: "#eedbab", pitch: "#6db35a", track: "#c97a5c", bluetrack: "#4c78b4",
   playground: "#dccba1", parking: "#bebcb7", paving: "#e6e0d4", water: "#3f95c2", pool: "#5ccbe6",
   vineyard: "#bfc27a", allotments: "#a9c676", orchard: "#b4cc7e", meadow: "#b6cf7e",
   flowerbed: "#86b45a", gravel: "#ddd0b4", lawn: "#a5c972", sandpit: "#efdfb0", wastewater: "#7d9286", drybasin: "#93b968",
   fairway: "#8fca62", green: "#76c158", bunker: "#f0e2b4", airgrass: "#a8cf78", tarmac: "#8e9196",
+  // Campania (CTR 2020 crops, pastures and fallow fields; the open cover's gardens; bare rock)
+  arable: "#dccb8e", olive: "#bdb98c", pasture: "#bcc684", fallow: "#d5cfa3", garden: "#a6c47a", cliff: "#c4bcab",
 };
 /** field shades (ground.ts fieldShade): wheat, maize, grass, vegetables, rapeseed, then unmapped fields by id */
 const FIELD = ["#d8c983", "#a9c26a", "#b8cf7f", "#bcc48c", "#e0d66c",
@@ -29,13 +31,15 @@ const FIELD = ["#d8c983", "#a9c26a", "#b8cf7f", "#bcc48c", "#e0d66c",
 const NESTED = new Set(["park", "flowerbed", "paving", "gravel"]);
 const BLOOM = ["#e0525e", "#f2c94c", "#f4f1ea", "#c86bb0"];
 /** paint order of area kinds: broad landuse first, details on top */
-const AREA_ORDER = ["residential", "commercial", "industrial", "railyard", "campus", "lawn", "farm", "meadow", "orchard", "vineyard", "allotments",
-  "dirt", "cemetery", "scrub", "wood", "park", "flowerbed", "fairway", "green", "bunker", "airgrass", "tarmac", "sand", "parking", "paving", "gravel", "pitch", "track", "playground", "sandpit", "playpad", "drybasin", "water", "wastewater", "pool"];
+const AREA_ORDER = ["residential", "commercial", "industrial", "railyard", "campus", "lawn", "farm", "meadow", "fallow", "pasture", "arable", "orchard", "olive", "vineyard", "allotments",
+  "dirt", "cemetery", "scrub", "wood", "garden", "park", "cliff", "flowerbed", "fairway", "green", "bunker", "railbed", "airgrass", "tarmac", "sand", "parking", "paving", "gravel", "pitch", "track", "bluetrack", "playground", "sandpit", "playpad", "drybasin", "water", "wastewater", "pool"];
 /** rubber safety surface under playground equipment: red-brown, green, blue (v) */
 const PADS = ["#b8604c", "#5f9c4c", "#557fb5"];
 const BASE = "#d9d3c4";
 const SEA = "#2c80b2", SHALLOW = "#4ea6cb";
 const ASPHALT: Record<string, string> = { highway: "#6c7077", street: "#7b7e85", lane: "#8b8d91", dirtroad: "#c3ab82" };
+/** The realistic view: asphalt without the drawn blue tint (renderer.ts REAL). */
+export function neutralAsphalt() { Object.assign(ASPHALT, { highway: "#717171", street: "#7f7f7e", lane: "#8d8d8b" }); }
 const PATHS: Record<string, string> = { path: "#ebe5d6", cycle: "#c98e6c", plaza: "#e6e0d4" };
 const SIDEWALK = "#e4ded2", KERB = "#c9c4b9";
 /** OSM surfaces (preset streetDetail): of roads, and of paths and pavements */
@@ -134,6 +138,7 @@ export function drawGround(
   detailBridges = false, // preset bridgeDetail: on the deck canvas, a concrete cornice band instead of painted parapets
   water = false, // preset waterDetail: depth, banks, ripples; watercourses
   styled = false, // preset repaintGround: the ground as the AI repaints draw it (greens, ink kerbs, runways, gravel beds…)
+  cover = false, // preset landCover: vegetation speckle, field ditches, embankment hachures
 ) {
   const CORNICE = "#cbc6bd";
   const SHADOW_DIR = shadowDir;
@@ -206,7 +211,8 @@ export function drawGround(
     const k = f.k;
     if (!streams && (k === "water" || k === "wastewater" || k === "pool")) drawStreams();
     path(f.r!); ctx.fillStyle = k === "playpad" ? PADS[f.v ?? 0] : water && k === "water" ? "#3786b5" : (k === "farm" || k === "meadow") && f.v !== undefined ? FIELD[f.v] ?? FILL_[k] : FILL_[k];
-    if (k === "railyard" && styled) ctx.fillStyle = yardGravel ??= gravelPattern(mpt, "#c2bcb0", "#aaa499", "#d4cfc4"); // lighter than the beds
+    if (k === "cemetery" && cover) ctx.fillStyle = "#c9c6bd"; // marble and gravel paths, not lawn
+    if ((k === "railyard" || k === "railbed") && styled) ctx.fillStyle = yardGravel ??= gravelPattern(mpt, "#c2bcb0", "#aaa499", "#d4cfc4"); // lighter than the beds
     ctx.fill("evenodd");
     if (k === "farm" && f.v !== undefined) { // tramlines / furrows: faint parallel lines, own angle per field
       ctx.save(); ctx.clip("evenodd");
@@ -245,7 +251,7 @@ export function drawGround(
       }
       ctx.restore();
     }
-    if (k === "pitch") { ctx.lineWidth = 0.25; ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.stroke(); }
+    if (k === "pitch") { ctx.lineWidth = 0.25; ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.stroke(); if (cover) footballLines(ctx, f.r![0]); }
     if (k === "vineyard") {   // vine rows ~2 m apart, up and down the slope (drawn north-south: most Stuttgart slopes face south)
       ctx.save(); ctx.clip("evenodd");
       const [bx0, by0, bx1, by1] = bounds(f.r!);
@@ -253,6 +259,16 @@ export function drawGround(
       ctx.beginPath();
       for (let x = Math.floor(bx0 / 2) * 2; x < bx1; x += 2) { ctx.moveTo(x, by0); ctx.lineTo(x, by1); }
       ctx.stroke(); ctx.restore();
+    }
+    if (k === "arable") {     // furrows along the field's longest edge
+      const r = f.r![0];
+      let a = 0, best = 0;
+      for (let i = 1; i < r.length; i++) { const d = Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1]); if (d > best) { best = d; a = Math.atan2(r[i][1] - r[i - 1][1], r[i][0] - r[i - 1][0]); } }
+      const [bx0, by0, bx1, by1] = bounds(f.r!), cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2, R = Math.hypot(bx1 - bx0, by1 - by0) / 2 + 1;
+      const [ux, uy, nx, ny] = [Math.cos(a), Math.sin(a), -Math.sin(a), Math.cos(a)];
+      ctx.save(); ctx.clip("evenodd"); ctx.beginPath();
+      for (let t = -R; t <= R; t += 4) { ctx.moveTo(cx + nx * t - ux * R, cy + ny * t - uy * R); ctx.lineTo(cx + nx * t + ux * R, cy + ny * t + uy * R); }
+      ctx.lineWidth = 0.4; ctx.strokeStyle = "rgba(150,120,70,0.25)"; ctx.setLineDash([]); ctx.stroke(); ctx.restore();
     }
     if (k === "allotments") { // garden plots: a loose grid of hedges
       ctx.save(); ctx.clip("evenodd");
@@ -288,6 +304,17 @@ export function drawGround(
       path(f.r!); ctx.lineWidth = 0.5; ctx.strokeStyle = "rgba(20,70,100,0.6)"; ctx.stroke();
     } else if (k === "water") { ctx.lineWidth = 1; ctx.strokeStyle = "rgba(220,235,240,0.5)"; ctx.stroke(); }
   }
+  if (cover) {
+    // vegetation speckle: light and dark grass tufts fixed to the map (tiles line up), then field ditches, and
+    // embankments as slope hachures: a crest line with ticks running downhill
+    ctx.fillStyle = speckle(ctx);
+    for (const f of ["park", "garden", "cliff", "wood", "scrub", "farm", "meadow", "fallow", "pasture", "arable", "vineyard", "orchard", "olive", "pitch"].flatMap(of))
+      if (f.r) { path(f.r); ctx.fill("evenodd"); }
+    // the tufts must not dot a beach lying inside a broad park polygon
+    for (const f of of("sand")) if (f.r) { path(f.r); ctx.fillStyle = FILL.sand; ctx.fill("evenodd"); }
+    for (const f of of("ditch")) { stroke(f.l!, f.w! + 0.8, "#cfc6ae"); stroke(f.l!, f.w!, "#6aa6c4"); }
+    for (const f of of("bank")) hachures(ctx, f.l!, ground);
+  }
 
   // 2. sea: deep, shallows along the shore (clipped to the water), surf line
   for (const f of of("sea")) {
@@ -301,6 +328,8 @@ export function drawGround(
     }
     ctx.restore();
   }
+  // 2b. scogliere over the water (preset townProps' blocks stand on them): the gaps between blocks are dark stone
+  for (const f of of("rocks")) { path(f.r!); ctx.fillStyle = "#8a8274"; ctx.fill("evenodd"); }
 
   /** styled paved runway (ICAO-like, simplified): edge lines, threshold piano keys, designators, aiming points,
    *  centre line, edge lights and green threshold lights. Runways are straight: first to last point. */
@@ -533,15 +562,17 @@ export function drawGround(
       // gravel bed with a dark edge only outside, and crossings stay clean; few, bold sleepers; rails as a dark
       // line under a white top, which reads zoomed in and out
       if (layer > 0) for (const f of rl) { stroke(f.l!, 6, "#55565c"); stroke(f.l!, 5.4, "#cfcac0"); }
-      for (const f of rl) stroke(f.l!, 5.3, "#706c65");
-      const gravel = gravelPattern(mpt);
-      for (const f of rl) { line(f.l!); dc.lineWidth = 4.7; dc.strokeStyle = gravel; dc.setLineDash([]); dc.stroke(); }
+      // preset landCover (Agropoli): a modern line, pale concrete sleepers on light grey ballast, thin steel rails
+      const modern = cover;
+      for (const f of rl) stroke(f.l!, modern ? 4.9 : 5.3, modern ? "#8d8982" : "#706c65");
+      const gravel = modern ? gravelPattern(mpt, "#bdb8ae", "#a29d93", "#d3cec4") : gravelPattern(mpt);
+      for (const f of rl) { line(f.l!); dc.lineWidth = modern ? 4.5 : 4.7; dc.strokeStyle = gravel; dc.setLineDash([]); dc.stroke(); }
       ctx.lineCap = "butt";
-      for (const f of rl) stroke(f.l!, 3.1, "#57504a", [0.45, 0.75]);
+      for (const f of rl) stroke(f.l!, modern ? 2.7 : 3.1, modern ? "#a8a299" : "#57504a", modern ? [0.28, 0.6] : [0.45, 0.75]);
       ctx.setLineDash([]);
       // rails at 0.25 m/px: a ~2 px bright top on a dark body showing ~1 px each side (like the ink round houses)
-      for (const f of rl) for (const s of [-0.85, 0.85]) stroke(offset(f.l!, s), 0.95, "#26272b");
-      for (const f of rl) for (const s of [-0.85, 0.85]) stroke(offset(f.l!, s), 0.45, "#ffffff");
+      for (const f of rl) for (const s of [-0.75, 0.75]) stroke(offset(f.l!, s), modern ? 0.7 : 0.95, "#26272b");
+      for (const f of rl) for (const s of [-0.75, 0.75]) stroke(offset(f.l!, s), modern ? 0.3 : 0.45, modern ? "#cfd2d6" : "#ffffff");
       ctx.lineCap = "round";
     } else for (const f of rl) {
       if (layer > 0 && detailBridges) stroke(f.l!, 5, CORNICE);
@@ -610,12 +641,76 @@ function gravelPattern(mpt: number, base = "#a29d94", dark = "#87827a", light = 
 }
 
 /** Parallel polyline at signed distance d (left > 0). */
+let speckleImage: HTMLCanvasElement | undefined;
+/** Grass tufts, light and dark, about one per 3 m², as a pattern in world metres. */
+function speckle(ctx: CanvasRenderingContext2D): CanvasPattern {
+  const PX = 8, hash = (a: number, b: number) => { let h = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 2 ** 32; };
+  if (!speckleImage) {
+    speckleImage = Object.assign(document.createElement("canvas"), { width: 16 * PX, height: 16 * PX });
+    const s = speckleImage.getContext("2d")!;
+    for (let i = 0; i < 90; i++) {
+      s.fillStyle = hash(i, 3) < 0.55 ? "rgba(40,60,20,0.11)" : "rgba(255,250,210,0.11)";
+      s.fillRect(hash(i, 1) * 16 * PX, hash(i, 2) * 16 * PX, PX * 0.9, PX * 0.9);
+    }
+  }
+  const p = ctx.createPattern(speckleImage, "repeat")!;
+  p.setTransform(new DOMMatrix().scale(1 / PX));
+  return p;
+}
+
+/** An embankment's crest line with slope ticks, long and short in turn, running downhill. */
+function hachures(ctx: CanvasRenderingContext2D, l: P2[], ground: (x: number, y: number) => number) {
+  ctx.beginPath();
+  l.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+  ctx.setLineDash([]); ctx.lineWidth = 0.35; ctx.strokeStyle = "rgba(96,84,60,0.5)"; ctx.stroke();
+  ctx.beginPath();
+  for (let i = 1; i < l.length; i++) {
+    const [a, b] = [l[i - 1], l[i]], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len < 0.5) continue;
+    const ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len, mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    const down = ground(mx - uy * 1.5, my + ux * 1.5) < ground(mx + uy * 1.5, my - ux * 1.5) ? 1 : -1, nx = -uy * down, ny = ux * down;
+    for (let t = 0.6; t < len; t += 1.2) {
+      const px = a[0] + ux * t, py = a[1] + uy * t, k = t % 2.4 < 1.2 ? 1.6 : 0.9;
+      ctx.moveTo(px, py); ctx.lineTo(px + nx * k, py + ny * k);
+    }
+  }
+  ctx.lineWidth = 0.22; ctx.strokeStyle = "rgba(96,84,60,0.38)"; ctx.stroke();
+}
+
 function offset(l: P2[], d: number): P2[] {
   return l.map((p, i) => {
     const a = l[Math.max(0, i - 1)], b = l[Math.min(l.length - 1, i + 1)];
     const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
     return [p[0] - (dy / L) * d, p[1] + (dx / L) * d];
   });
+}
+
+/** Football markings inside a full-size rectangular pitch (80+ m long), scaled from a 105 × 68 m pitch. */
+function footballLines(ctx: CanvasRenderingContext2D, r: P2[]) {
+  if (r.length !== 5) return;
+  const e = [0, 1].map((i) => Math.hypot(r[i + 1][0] - r[i][0], r[i + 1][1] - r[i][1])), long = e[0] >= e[1] ? 0 : 1, L = e[long], W = e[1 - long];
+  if (L >= 30 && L < 80 && W / L > 0.6 && W / L < 0.95) { // a small pitch: halfway line and centre circle
+    const m = (v: number): P2 => [r[long][0] + (r[long + 1][0] - r[long][0]) * 0.5 + (r[(long + 3) % 4][0] - r[long][0]) * v, r[long][1] + (r[long + 1][1] - r[long][1]) * 0.5 + (r[(long + 3) % 4][1] - r[long][1]) * v];
+    ctx.save(); ctx.lineWidth = 0.2; ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.beginPath(); ctx.moveTo(...m(0)); ctx.lineTo(...m(1));
+    const c = m(0.5); ctx.moveTo(c[0] + W * 0.14, c[1]); ctx.arc(c[0], c[1], W * 0.14, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+    return;
+  }
+  if (L < 80 || W / L < 0.5 || W / L > 0.8) return;
+  const [a, b, d] = [r[long], r[long + 1], r[(long + 3) % 4]], ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L;
+  const side = Math.sign((d[0] - a[0]) * -uy + (d[1] - a[1]) * ux) || 1, vx = -uy * side, vy = ux * side;
+  const sx = L / 105, sy = W / 68, at = (u: number, v: number): P2 => [a[0] + ux * u * sx + vx * v * sy, a[1] + uy * u * sx + vy * v * sy];
+  ctx.save(); ctx.lineWidth = 0.15 * Math.max(sx, sy); ctx.strokeStyle = "rgba(255,255,255,0.9)"; ctx.beginPath();
+  const rect = (u0: number, u1: number, v0: number, v1: number) => { ctx.moveTo(...at(u0, v0)); for (const q of [[u1, v0], [u1, v1], [u0, v1]]) ctx.lineTo(...at(q[0], q[1])); ctx.closePath(); };
+  ctx.moveTo(...at(52.5, 0)); ctx.lineTo(...at(52.5, 68));
+  for (const [u0, u1] of [[0, 16.5], [105, 88.5]]) { rect(u0, u1, 13.85, 54.15); rect(u0, u0 + (u1 - u0) / 3, 24.85, 43.15); }
+  ctx.stroke();
+  ctx.beginPath(); // centre circle and the arcs outside the boxes: drawn as ellipses in the pitch frame
+  const ell = (u: number, v: number, rr: number, a0: number, a1: number) => {
+    for (let t = a0; t <= a1; t += 0.1) { const q = at(u + rr * Math.cos(t), v + rr * Math.sin(t)); t === a0 ? ctx.moveTo(...q) : ctx.lineTo(...q); }
+  };
+  ell(52.5, 34, 9.15, 0, Math.PI * 2);
+  ell(11, 34, 9.15, -0.93, 0.93); ell(94, 34, 9.15, Math.PI - 0.93, Math.PI + 0.93);
+  ctx.stroke(); ctx.restore();
 }
 
 function bounds(rings: P2[][]) {

@@ -60,9 +60,10 @@ export interface Region {
   /**
    * Viewer effects (web/src/scripts): fly, a biplane to fly over the map (fly.ts; a button and F take off and
    * land); clouds, their shadows drifting over the map (clouds.ts); search, a box finding streets and places by
-   * name (search.ts; export.ts writes the index).
+   * name (search.ts; export.ts writes the index); guide, a side panel of the region's landmarks and
+   * neighbourhoods (guide.ts; the data in guides.ts).
    */
-  effects?: { fly?: boolean; clouds?: boolean; search?: boolean };
+  effects?: { fly?: boolean; clouds?: boolean; search?: boolean; guide?: boolean };
   /**
    * Life on the map (web/src/scripts). `vehicles: "detailed"`: cars drawn as body and cabin with windows and
    * lights (hatchbacks, saloons, SUVs, vans), buses with their window band, shadows cast like the render's
@@ -72,13 +73,15 @@ export interface Region {
    * and taking off now and then (pigeons.ts; the region's `pigeons` are flocks wheeling in the air instead).
    * `foreground` (styled look): the render also writes what stands higher than a car (crowns, walls and roofs
    * above ~2.5 m), exported as the "fg" tile layer and drawn back over the vehicles (foreground.ts), so they
-   * pass under trees and behind houses, partly covered, instead of fading out there.
+   * pass under trees and behind houses, partly covered, instead of fading out there. `walkers`: people strolling
+   * on the pavements within `r` m of a point or along a line ([lat, lon]…; walkers.ts).
    */
   life?: {
     vehicles?: "detailed";
     foreground?: boolean;
     coaches?: Array<{ name: string; at: [number, number]; heading: number; row: number; count: number; step: number }>;
     pigeons?: Array<{ name: string; at: [number, number]; r: number; count: number }>;
+    walkers?: Array<{ name: string; path: Array<[number, number]>; r: number }>;
   };
   /** Small airfield with light aircraft taking off, flying its routes and landing (optional). web/src/scripts/sky.ts. */
   airfield?: Airfield;
@@ -103,9 +106,13 @@ export interface Region {
    *   "gugik" GUGiK (Poland) open data: LoD2 + LoD1 2024 buildings with their BDOT10k function, the buildings
    *          they lack from BDOT10k and OSM outlines (roofs fitted to the NMPT: fitroof.ts), tree crowns from
    *          NMPT − NMT, NMT terrain (gugik.ts; the powiats in `teryt`)
+   *   "campania" Agenzia delle Entrate cadastre footprints (and OSM outlines it lacks), roofs fitted to the MASE PST
+   *          LiDAR surface model (fitroof.ts), crowns from DSM − DTM, PST and CTR 2020 terrain (campania.ts)
    *   unset  OSM buildings and trees, Copernicus GLO-30 terrain
    */
-  sources?: "tlv" | "lgl" | "zg3d" | "gugik";
+  sources?: "tlv" | "lgl" | "zg3d" | "gugik" | "campania";
+  /** sources "campania": the old town ([lat, lon] ring), whose roofs are older, darker tile. */
+  oldTown?: Array<[number, number]>;
   /** sources "gugik": TERYT codes of the powiats (counties) whose buildings the areas need, e.g. ["1219"]. */
   teryt?: string[];
   /**
@@ -130,6 +137,10 @@ export interface Region {
     add?: Array<[number, number, number, number]>;
     /** Box [s, w, n, e] the relations are cut to (a mountain beyond the height pass's range stays out). */
     clip?: [number, number, number, number];
+    /** Hand-drawn rings ([lat, lon]…), for a shape no boundary gives (a town cut out of its municipality). */
+    polygons?: Array<Array<[number, number]>>;
+    /** Width (art px) of the fade ramp inside the edge; default 1800. */
+    fadePx?: number;
   };
 }
 
@@ -341,6 +352,50 @@ export const REGIONS: Record<string, Region> = {
     // faded edge, the villages and Kraków's edge around them fade out
     outline: { relations: [2662713, 449696] },
   },
+  agropoli: {
+    title: "Agropoli",
+    origin: { lat: 40.3504, lon: 14.9899, h: 0 }, // Piazza Vittorio Veneto
+    headingDeg: 45, // NE: diagonal to the N–S streets, the sea toward the bottom-left
+    country: "Italy",
+    municipalities: ["Agropoli"],
+    credits: [
+      "Map data © OpenStreetMap contributors · Edifici: Agenzia delle Entrate, cartografia catastale (CC BY 4.0)",
+      "LiDAR: MASE, Piano Straordinario di Telerilevamento (CC BY 4.0) · Regione Campania, CTR 2020 (CC BY 4.0)",
+      "Terrain: Copernicus DEM © DLR, Airbus DS",
+    ],
+    geoidM: 47.2, // EGM2008 at Piazza Vittorio Veneto (GeographicLib GeoidEval: 47.2245 m)
+    groundH: 67, // the town lies ~0–40 m above sea level, + geoid
+    sources: "campania",
+    look: "styled",
+    style: "cilento",
+    // Borgo Medievale on the promontory top: Porta Monumentale, Scaloni, the churches, the castle
+    oldTown: [
+      [40.3520, 14.9852], [40.3532, 14.9842], [40.3550, 14.9850], [40.3556, 14.9870],
+      [40.3550, 14.9895], [40.3532, 14.9898], [40.3520, 14.9885], [40.3517, 14.9865],
+    ],
+    // the town from Trentova to the north end of the lungomare: inland a hand-drawn line, along the coast ~400 m out
+    // to sea (the map edge fades over water, not on the beaches)
+    outline: {
+      relations: [],
+      polygons: [[
+        [40.3790, 15.0060], [40.3640, 15.0120], [40.3540, 15.0330], [40.3420, 15.0360], [40.3300, 15.0330], [40.3200, 15.0150], [40.3185, 14.9850], [40.3330, 14.9760],
+        [40.3326, 14.9491], [40.3424, 14.9498], [40.3441, 14.9586], [40.3445, 14.9595], [40.3462, 14.9618],
+        [40.3482, 14.9632], [40.3518, 14.9688], [40.3574, 14.9756], [40.3582, 14.9854], [40.3597, 14.9887],
+        [40.3603, 14.9892], [40.3622, 14.9900], [40.3669, 14.9904], [40.3686, 14.9896], [40.3743, 14.9898],
+        [40.3765, 14.9917], [40.3806, 14.9930],
+      ]],
+      fadePx: 700,
+    },
+    effects: { search: true, guide: true },
+    life: {
+      walkers: [
+        { name: "Piazza Vittorio Veneto", path: [[40.3504, 14.9899]], r: 60 },
+        // the palm-lined promenade: OSM way 219839958 (Via San Marco), simplified to 4 m
+        { name: "Lungomare San Marco", r: 12, path: [[40.369978, 15.000837], [40.36862, 15.000922], [40.367852, 15.001161], [40.367365, 15.001222],
+          [40.365586, 15.001155], [40.364668, 15.000601], [40.359745, 14.99933], [40.356484, 14.997657]] },
+      ],
+    },
+  },
 };
 
 export const CITIES: Record<string, City> = {
@@ -348,6 +403,7 @@ export const CITIES: Record<string, City> = {
   stuttgart: { title: "Stuttgart", region: "stuttgart", center: [48.7784, 9.18], widthM: 3000 },
   zagreb: { title: "Zagreb", region: "zagreb", center: [45.8131, 15.9772], widthM: 3000 },
   wieliczka: { title: "Wieliczka", region: "wieliczka", center: [49.9825, 20.0585], widthM: 2000 },
+  agropoli: { title: "Agropoli", region: "agropoli", center: [40.3515, 14.9885], widthM: 1500 },
 };
 
 export const DEFAULT_CITY = "tel-aviv-yafo";

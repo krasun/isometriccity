@@ -7,6 +7,7 @@
  *   npm run render -- tlv-core --parts    # the tiles under the buildings `scene --parts` swapped
  *   npm run render -- tlv-core --box=31,12,39,15 # the area's tiles in a box x0,y0,x1,y1 (inclusive)
  *   npm run render -- tlv-core -j 4       # parallel browser pages
+ *   npm run render -- agropoli-borgo --real # the realistic view (preset realView) into render-real/
  *
  * Output: data/derived/<area>/render/<tx>_<ty>.png  (1024² colour)
  *         data/derived/<area>/height/<tx>_<ty>.png  (256², ellipsoid height cm+10000 in R<<8|G)
@@ -38,10 +39,15 @@ const { values: args, positionals } = parseArgs({
     ss: { type: "string", default: "2" },
     markers: { type: "string", default: "" },
     tex: { type: "boolean", default: false }, // AI roof tile sheet on clay roofs (style/textures, being tested)
+    real: { type: "boolean", default: false }, // the realistic view (preset realView) into render-real/
   },
 });
 const areaName = positionals[0] ?? "rothschild";
 const area = openArea(areaName);
+const REAL_VIEW = REGIONS[area.region].look === "styled" ? styleOf(REGIONS[area.region].style).realView : null;
+if (args.real && !REAL_VIEW) throw new Error(`${areaName}: its region's preset has no realView`);
+/** Where the colour tiles go: render/, or render-real/ for the realistic view (same heights: not written again). */
+const RENDER_DIR = args.real ? "render-real" : "render";
 
 const COPERNICUS = "Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA";
 /** Sources of the render manifest, per region data source (places.ts `sources`). */
@@ -50,6 +56,7 @@ const SOURCE: Record<string, string> = {
   lgl: "Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0 (LoD2, DGM1, nDOM1; verändert)",
   zg3d: "Grad Zagreb, ZG3D 2022, data.zagreb.hr (Otvorena dozvola; izmijenjeno)",
   gugik: "Opracowano na podstawie materiałów państwowego zasobu geodezyjnego i kartograficznego (GUGiK: modele 3D budynków LoD1/LoD2, BDOT10k, NMT, NMPT, ortofotomapa)",
+  campania: "Agenzia delle Entrate, cartografia catastale; MASE, Piano Straordinario di Telerilevamento (LiDAR); Regione Campania, CTR 2020 (CC BY 4.0)",
 };
 // a region without its own source (OSM only) credits OSM and the terrain
 const SOURCE_CREDIT = SOURCE[REGIONS[area.region].sources ?? ""];
@@ -86,13 +93,13 @@ async function openPage(browser: Awaited<ReturnType<typeof chromium.launch>>, di
     return route.fulfill({ body: readFileSync(file), contentType: type });
   });
   page.on("pageerror", (e) => console.error("  [page]", e.message));
-  await page.goto(`http://iso.local/?region=${area.region}&ss=${args.ss}&markers=${encodeURIComponent(args.markers!)}${area.mine ? `&mine=${area.mine}` : ""}${args.tex ? "&tex=1" : ""}`);
+  await page.goto(`http://iso.local/?region=${area.region}&ss=${args.ss}&markers=${encodeURIComponent(args.markers!)}${area.mine ? `&mine=${area.mine}` : ""}${args.tex ? "&tex=1" : ""}${args.real ? "&real=1" : ""}`);
   await page.waitForFunction(() => window.ready === true, null, { timeout: 30_000 });
   return page;
 }
 
 /** Styled regions whose preset casts sun shadows (styles.ts): casters come from the neighbouring tiles too. */
-const SHADOWS = REGIONS[area.region].look === "styled" && styleOf(REGIONS[area.region].style).castShadow !== null;
+const SHADOWS = REGIONS[area.region].look === "styled" && (args.real ? REAL_VIEW!.castShadow : styleOf(REGIONS[area.region].style).castShadow) !== null;
 
 /** A tile's objects and its 8 neighbours' (each once): everything that can cast a shadow into the tile. */
 function withNeighbours(outDir: string, tx: number, ty: number) {
@@ -116,7 +123,8 @@ async function renderOne(page: Page, tx: number, ty: number, outDir: string) {
   const casters = SHADOWS ? withNeighbours(outDir, tx, ty) : undefined;
   const r = await page.evaluate(([x, y, o, c]) => window.renderTile(x, y, o, c), [tx, ty, objects, casters] as const);
   const color = Buffer.from(r.color.split(",")[1], "base64");
-  await writeAtomic(sharp(color).resize(T, T, { kernel: "lanczos3" }).png({ compressionLevel: 6 }), join(outDir, "render", `${tx}_${ty}.png`));
+  await writeAtomic(sharp(color).resize(T, T, { kernel: "lanczos3" }).png({ compressionLevel: 6 }), join(outDir, RENDER_DIR, `${tx}_${ty}.png`));
+  if (args.real) { console.log(`  ${tx}_${ty}: ${((Date.now() - t0) / 1000).toFixed(1)}s`); return; }
   // GL rows are bottom-up; flip so row 0 is the top of the tile.
   await writeAtomic(sharp(Buffer.from(r.height, "base64"), { raw: { width: 256, height: 256, channels: 4 } }).flip().png(), join(outDir, "height", `${tx}_${ty}.png`));
   // the foreground mask (life.foreground), at the colour's size: one channel, its edges smoothed by the resize
@@ -168,7 +176,7 @@ async function mineMasks(outDir: string, tiles: Array<[number, number]>) {
 
 async function main() {
   const outDir = join(DERIVED, areaName);
-  for (const d of ["render", "height", ...(REGIONS[area.region].life?.foreground || area.mine ? ["fg"] : [])]) mkdirSync(join(outDir, d), { recursive: true });
+  for (const d of [RENDER_DIR, "height", ...(REGIONS[area.region].life?.foreground || area.mine ? ["fg"] : [])]) mkdirSync(join(outDir, d), { recursive: true });
   let tiles = areaTiles(area.bbox);
   if (area.mine) tiles = tiles.filter(nearMine(join(outDir, "mine.json")));
   const all = tiles;
@@ -181,7 +189,7 @@ async function main() {
     const [bx0, by0, bx1, by1] = args.box.split(",").map(Number);
     tiles = tiles.filter(([x, y]) => x >= bx0 && x <= bx1 && y >= by0 && y <= by1);
   }
-  const todo = tiles.filter(([x, y]) => args.force || args.parts || !existsSync(join(outDir, "render", `${x}_${y}.png`)));
+  const todo = tiles.filter(([x, y]) => args.force || args.parts || !existsSync(join(outDir, RENDER_DIR, `${x}_${y}.png`)));
   console.log(`${areaName}: ${all.length} tiles, ${todo.length} to render`);
 
   const manifestPath = join(outDir, "manifest.json");
