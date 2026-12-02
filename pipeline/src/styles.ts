@@ -171,6 +171,14 @@ export interface StylePreset {
   /** Regions on Copernicus terrain alone (ground.ts): river surfaces smoothed along their fall (the DSM steps across
    *  a narrow river) and the banks eased down to the water over ~30 m, a slope instead of a cliff. */
   softBanks: boolean;
+  /**
+   * Roofs of OSM buildings without `roof:shape` (scene.ts osmMesh, regions without a 3D source): homes and old-town
+   * blocks up to `maxHeight` m tall and `maxArea` m² get a gabled roof on any outline, not only on four-cornered
+   * houses; its ridge runs along the walls not shared with a neighbour (along the street on a row of terraced houses),
+   * else along the footprint's length. Pitched roofs are dark slate for a `slate` share of them, brown or red tile
+   * otherwise. null: gabled only on four-cornered houses, sheds and barns, as Zagreb fills its model's gaps.
+   */
+  townRoofs: { maxHeight: number; maxArea: number; slate: number } | null;
 }
 
 /** Polish town plaster: mostly white, ecru and beige, some sand, pale yellow, salmon and grey, a little old pale green. */
@@ -182,7 +190,7 @@ const PL_HOMES = [
 ];
 
 /** Stuttgart (the first styled region): contact shadows only. */
-const STUTTGART: StylePreset = { castShadow: null, walls: null, monumental: [], eaves: { overhang: 0.4, verge: 0.25, gutters: false }, creaseInk: 0.55, eavesShadow: true, sawtoothRoofs: 10000, trunks: false, streetDetail: true, lawns: false, richTrees: false, bushes: false, bridgeDetail: true, bridgeAbutments: true, bridgeParapets: "outer", powerLines: true, playgrounds: true, waterDetail: true, parkedCars: true, barriers: false, streetLamps: true, roofsOnPosts: false, streetFurniture: false, closedLines: true, roofDetail: true, bigRoofs: true, flatRoofDetail: true, insetWindows: true, wholeWindows: true, constructionSites: true, pitchMarkings: true, greenhouses: true, concreteYards: true, industrialYards: true, crops: true, softGrass: true, graves: true, pathInk: true, gardens: true, treeShadow: { alpha: 0.6, blur: 0.4 }, repaint: true, ink: { strength: 0.75, from: 0.35, to: 1.2, ao: 0.38 }, roofFloor: 0, osmRoofs: null, osmParts: false, osmLevels: null, softBanks: false };
+const STUTTGART: StylePreset = { castShadow: null, walls: null, monumental: [], eaves: { overhang: 0.4, verge: 0.25, gutters: false }, creaseInk: 0.55, eavesShadow: true, sawtoothRoofs: 10000, trunks: false, streetDetail: true, lawns: false, richTrees: false, bushes: false, bridgeDetail: true, bridgeAbutments: true, bridgeParapets: "outer", powerLines: true, playgrounds: true, waterDetail: true, parkedCars: true, barriers: false, streetLamps: true, roofsOnPosts: false, streetFurniture: false, closedLines: true, roofDetail: true, bigRoofs: true, flatRoofDetail: true, insetWindows: true, wholeWindows: true, constructionSites: true, pitchMarkings: true, greenhouses: true, concreteYards: true, industrialYards: true, crops: true, softGrass: true, graves: true, pathInk: true, gardens: true, treeShadow: { alpha: 0.6, blur: 0.4 }, repaint: true, ink: { strength: 0.75, from: 0.35, to: 1.2, ao: 0.38 }, roofFloor: 0, osmRoofs: null, osmParts: false, osmLevels: null, softBanks: false, townRoofs: null };
 
 export const STYLES = {
   /** Stuttgart (the first styled region): contact shadows only. */
@@ -244,7 +252,7 @@ export const STYLES = {
     creaseInk: 0,
     eavesShadow: false,
     sawtoothRoofs: 0,
-    osmRoofs: null, osmParts: false, osmLevels: null, softBanks: false,
+    osmRoofs: null, osmParts: false, osmLevels: null, softBanks: false, townRoofs: null,
     roofFloor: 0,
   },
   /** Tbilisi: Stuttgart's look as it was when Tbilisi was rendered (Zagreb's: before parked cars, big roofs, crease ink
@@ -266,10 +274,35 @@ export const STYLES = {
     },
     softBanks: true,
     roofFloor: 0,
+    townRoofs: null,
+  },
+  /**
+   * Brussels (UrbIS 3D, OSM for the rest): Stuttgart's look with slate and tile roofs, the town houses OSM adds gabled,
+   * and Brussels walls: white and cream painted fronts, beige and blue stone, red and brown brick.
+   */
+  brussels: {
+    ...STUTTGART,
+    // Stuttgart features added after Brussels was rendered stay off, so Brussels keeps its look
+    greenhouses: false, concreteYards: false, industrialYards: false, crops: false, softGrass: false,
+    walls: {
+      // town houses (maisons bourgeoises): painted plaster, stone and brick fronts
+      0: [
+        [0.95, 0.94, 0.90], [0.95, 0.94, 0.90], [0.93, 0.90, 0.83], [0.93, 0.90, 0.83], [0.89, 0.84, 0.74],
+        [0.86, 0.79, 0.66], [0.80, 0.80, 0.78], [0.70, 0.40, 0.31], [0.70, 0.40, 0.31], [0.60, 0.37, 0.28],
+        [0.92, 0.84, 0.66], [0.88, 0.86, 0.82],
+      ],
+      // flat-roofed homes and 1930s–70s blocks: light brick, white, pale grey
+      1: [[0.93, 0.92, 0.89], [0.86, 0.80, 0.70], [0.82, 0.82, 0.80], [0.74, 0.52, 0.40], [0.90, 0.88, 0.84]],
+      // public buildings: white and beige stone, blue stone
+      2: [[0.92, 0.89, 0.82], [0.88, 0.83, 0.72], [0.72, 0.73, 0.74]],
+      // offices: light stone and pale concrete
+      5: [[0.90, 0.90, 0.88], [0.84, 0.84, 0.84], [0.88, 0.85, 0.78]],
+    },
+    townRoofs: { maxHeight: 24, maxArea: 900, slate: 0.6 },
   },
   /** Munich: Stuttgart's look as of 2026-11-30, copied, not spread, so a later Stuttgart feature never changes Munich
    *  unasked; mapped roof colours no darker than a named "black" roof. */
-  munich: { castShadow: null, walls: null, monumental: [], eaves: { overhang: 0.4, verge: 0.25, gutters: false }, creaseInk: 0.55, eavesShadow: true, sawtoothRoofs: 10000, trunks: false, streetDetail: true, lawns: false, richTrees: false, bushes: false, bridgeDetail: true, bridgeAbutments: true, bridgeParapets: "outer", powerLines: true, playgrounds: true, waterDetail: true, parkedCars: true, barriers: false, streetLamps: true, roofsOnPosts: false, streetFurniture: false, closedLines: true, roofDetail: true, bigRoofs: true, flatRoofDetail: true, insetWindows: true, wholeWindows: true, constructionSites: true, pitchMarkings: true, greenhouses: false, concreteYards: false, industrialYards: false, crops: false, softGrass: false, graves: true, pathInk: true, gardens: true, treeShadow: { alpha: 0.6, blur: 0.4 }, repaint: true, ink: { strength: 0.75, from: 0.35, to: 1.2, ao: 0.38 }, roofFloor: 0.3, osmRoofs: null, osmParts: false, osmLevels: null, softBanks: false },
+  munich: { castShadow: null, walls: null, monumental: [], eaves: { overhang: 0.4, verge: 0.25, gutters: false }, creaseInk: 0.55, eavesShadow: true, sawtoothRoofs: 10000, trunks: false, streetDetail: true, lawns: false, richTrees: false, bushes: false, bridgeDetail: true, bridgeAbutments: true, bridgeParapets: "outer", powerLines: true, playgrounds: true, waterDetail: true, parkedCars: true, barriers: false, streetLamps: true, roofsOnPosts: false, streetFurniture: false, closedLines: true, roofDetail: true, bigRoofs: true, flatRoofDetail: true, insetWindows: true, wholeWindows: true, constructionSites: true, pitchMarkings: true, greenhouses: false, concreteYards: false, industrialYards: false, crops: false, softGrass: false, graves: true, pathInk: true, gardens: true, treeShadow: { alpha: 0.6, blur: 0.4 }, repaint: true, ink: { strength: 0.75, from: 0.35, to: 1.2, ao: 0.38 }, roofFloor: 0.3, osmRoofs: null, osmParts: false, osmLevels: null, softBanks: false, townRoofs: null },
 } satisfies Record<string, StylePreset>;
 
 export type StyleName = keyof typeof STYLES;

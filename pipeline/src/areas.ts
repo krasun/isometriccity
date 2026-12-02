@@ -186,6 +186,20 @@ export const AREAS: Record<string, Area> = {
   "metro-south-3": { title: "Unterhaching · Neubiberg · Putzbrunn", region: "munich", bbox: [48.005, 11.59, 48.067, 11.735] },
   "metro-west-1": { title: "Germering · Puchheim", region: "munich", bbox: [48.100, 11.275, 48.175, 11.37] },
   "metro-west-2": { title: "Gröbenzell · Olching", region: "munich", bbox: [48.165, 11.275, 48.245, 11.37] },
+  /** Brussels test patch: the Grand-Place, the Bourse, Manneken Pis, the Galeries Royales Saint-Hubert, the Cathedral
+   *  and the Mont des Arts (~1.1 × 1.2 km), the lower town climbing to the upper town. */
+  "grand-place": { title: "Grand-Place · Mont des Arts", region: "brussels", bbox: [50.8420, 4.3455, 50.8515, 4.3625] },
+  // The whole Brussels-Capital Region (OSM relation 54094: 50.764–50.914 N, 4.244–4.482 E) in a grid of 3 × 3 boxes of
+  // ~43 km² (≈ 6.5 × 6.7 km), overlapping ~1 km; places.ts `outline` trims them to the 19 communes.
+  "brussels-south-1": { title: "Anderlecht (south) · Forest (west)", region: "brussels", bbox: [50.758, 4.238, 50.818, 4.331] },
+  "brussels-south-2": { title: "Uccle · Forest · Ixelles (south)", region: "brussels", bbox: [50.758, 4.317, 50.818, 4.410] },
+  "brussels-south-3": { title: "Watermael-Boitsfort · Auderghem · Forêt de Soignes", region: "brussels", bbox: [50.758, 4.396, 50.818, 4.489] },
+  "brussels-mid-1": { title: "Anderlecht · Molenbeek · Koekelberg", region: "brussels", bbox: [50.809, 4.238, 50.869, 4.331] },
+  "brussels-mid-2": { title: "Pentagon · Saint-Gilles · Ixelles · Etterbeek", region: "brussels", bbox: [50.809, 4.317, 50.869, 4.410] },
+  "brussels-mid-3": { title: "Woluwe-Saint-Lambert · Woluwe-Saint-Pierre", region: "brussels", bbox: [50.809, 4.396, 50.869, 4.489] },
+  "brussels-north-1": { title: "Jette · Ganshoren · Berchem-Sainte-Agathe", region: "brussels", bbox: [50.860, 4.238, 50.920, 4.331] },
+  "brussels-north-2": { title: "Laeken · Heysel · Schaerbeek", region: "brussels", bbox: [50.860, 4.317, 50.920, 4.410] },
+  "brussels-north-3": { title: "Evere · Haren · Schaerbeek (east)", region: "brussels", bbox: [50.860, 4.396, 50.920, 4.489] },
   ...Object.fromEntries(MINE_LEVELS.map((id) => [`wieliczka-mine-${id}`, { title: `Salt mine · level ${id}`, region: "wieliczka", bbox: MINE_BBOX, mine: id }])),
   /** the first level on Hondius's 1645 plan (mine.ts build1645) */
   "wieliczka-mine-1645": { title: "Salt mine · level I in 1645", region: "wieliczka", bbox: MINE_BBOX, mine: "1645" },

@@ -637,6 +637,9 @@ const licenceCredits = [
       : REGION === "wieliczka" // GUGiK (PZGiK material, CC BY 4.0) requires this notice: "prepared from the national geodetic and cartographic resource"
         ? [`Opracowano na podstawie materiałów państwowego zasobu geodezyjnego i kartograficznego (<a href="https://www.geoportal.gov.pl/">GUGiK</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)`]
         : REGION === "tbilisi-north" ? [] // OSM and Copernicus only
+        : REGION === "brussels" // UrbIS 3D and the street-tree inventory are CC0: credited although they ask for nothing
+          ? [`Buildings: <a href="https://datastore.brussels/web/data/dataset/e9ec2aa4-cffd-11ee-bccc-00090ffe0001">UrbIS 3D, Paradigm</a> (<a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>)`,
+            `Street trees: <a href="https://data.mobility.brussels/fr/info/trees/">Bruxelles Mobilité</a> (<a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>)`]
         : REGION === "munich" // CC BY 4.0: the wording the Bayerische Vermessungsverwaltung asks for, the licence, the change notice
           ? [`Bayerische Vermessungsverwaltung – <a href="https://www.geodaten.bayern.de">www.geodaten.bayern.de</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> (verändert)`]
           : [`<a href="https://opendatasource.tel-aviv.gov.il/">Tel Aviv-Yafo Municipality</a>`]),
@@ -664,6 +667,8 @@ const moreCredits = [
         ? `Made by ${maker("anthony-simon", "Anthony Simon")}`
         : REGION === "tbilisi-north" // the Tbilisi region was built by Jaba Shavishvili
           ? `Made by ${maker("jaba-shavishvili", "Jaba Shavishvili")}`
+        : REGION === "brussels" // the Brussels region was built by Vassilios Zalimidis
+          ? `Made by ${maker("vassilios-zalimidis", "Vassilios Zalimidis")}`
           : `Made by ${maker("dmytro-krasun", "Dmytro Krasun")}`,
 ];
 // each credit stays on one line; the separator rides at the end of the previous one so no line starts with "·"

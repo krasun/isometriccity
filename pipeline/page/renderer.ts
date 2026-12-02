@@ -1065,7 +1065,7 @@ const SPECIES_STR: typeof SPECIES = [
 if (STYLED) SPECIES.splice(0, SPECIES.length, ...SPECIES_STR);
 /** Zagreb: scene.ts names every crown's species (wood, park, street, riverbank… see greenery.ts). */
 // crowns from OSM (Zagreb, OSM-only regions) carry a species index into species.ts
-const NAMED: typeof SPECIES | null = REGIONS[REGION].sources === "zg3d" || !REGIONS[REGION].sources ? ZG_SPECIES.map(([n, c, xy, z, cone]) => [n, 1, c, xy, z, cone]) : null;
+const NAMED: typeof SPECIES | null = REGIONS[REGION].sources === "zg3d" || REGIONS[REGION].sources === "bxl" || !REGIONS[REGION].sources ? ZG_SPECIES.map(([n, c, xy, z, cone]) => [n, 1, c, xy, z, cone]) : null;
 const SPECIES_TOTAL = SPECIES.reduce((t, s) => t + s[1], 0);
 const rand = (x: number, y: number) => Math.abs(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
 /** Mostly one species per ~40 m patch (streets are planted in runs), every 4th tree a random one. */

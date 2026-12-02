@@ -61,7 +61,7 @@ export interface Region {
    * the funicular, two cars on one track with a passing loop (kind 6).
    */
   rail?: {
-    stock: "zet" | "mpk" | "tbilisi"; tramInterval?: number; interval?: Record<string, number>; night?: string[];
+    stock: "zet" | "mpk" | "tbilisi" | "stib"; tramInterval?: number; interval?: Record<string, number>; night?: string[];
     mainline?: { line: string; every: number; single: number };
   };
   /** Squares the pigeon flocks wheel over (web/src/scripts/sky.ts Pigeons), lat/lon; Tel Aviv has its parakeets instead. */
@@ -125,9 +125,12 @@ export interface Region {
    *          NMPT − NMT, NMT terrain (gugik.ts; the powiats in `teryt`)
    *   "bayern" Bayerische Vermessungsverwaltung open data (bayern.ts): LoD2 buildings (the same AdV CityGML as
    *          LGL's), DGM1 terrain, tree crowns from the Einzelbäume inventory (each tree's position and height)
+   *   "bxl"  Brussels: UrbIS 3D LoD2 buildings (Paradigm, CC0, urbis.ts; OSM fills the ones it lacks), Bruxelles
+   *          Mobilité's street-tree inventory (CC0, bxl.ts) along the regional roads, OSM trees and crowns generated
+   *          from OSM land cover elsewhere, Copernicus GLO-30 terrain
    *   unset  OSM buildings and trees, Copernicus GLO-30 terrain
    */
-  sources?: "tlv" | "lgl" | "zg3d" | "gugik" | "bayern";
+  sources?: "tlv" | "lgl" | "zg3d" | "gugik" | "bayern" | "bxl";
   /** sources "gugik": TERYT codes of the powiats (counties) whose buildings the areas need, e.g. ["1219"]. */
   teryt?: string[];
   /**
@@ -509,6 +512,44 @@ export const REGIONS: Record<string, Region> = {
         415806, 415807, 944960, 306684, 318693, 2168243, 933480, 933481, 933494, 933493],
     },
   },
+  brussels: {
+    title: "Brussels",
+    origin: { lat: 50.846725, lon: 4.352551, h: 0 }, // Grand-Place (centre of OSM way 3517898)
+    // ENE: the Pentagon's main axes run ~20–35° (Rue Royale 19°, the central boulevards 33°) and ~108° (Rue de la Loi),
+    // so 70° shows two façades of every block; the upper town and the eastern communes rise behind the centre, the
+    // Senne valley and the canal lie in front
+    headingDeg: 70,
+    country: "Belgium",
+    // the 19 communes of the Brussels-Capital Region (OSM admin_level 8, bilingual names as tagged)
+    municipalities: [
+      "Bruxelles - Brussel", "Anderlecht", "Auderghem - Oudergem", "Berchem-Sainte-Agathe - Sint-Agatha-Berchem",
+      "Etterbeek", "Evere", "Forest - Vorst", "Ganshoren", "Ixelles - Elsene", "Jette", "Koekelberg",
+      "Molenbeek-Saint-Jean - Sint-Jans-Molenbeek", "Saint-Gilles - Sint-Gillis",
+      "Saint-Josse-ten-Noode - Sint-Joost-ten-Node", "Schaerbeek - Schaarbeek", "Uccle - Ukkel",
+      "Watermael-Boitsfort - Watermaal-Bosvoorde", "Woluwe-Saint-Lambert - Sint-Lambrechts-Woluwe",
+      "Woluwe-Saint-Pierre - Sint-Pieters-Woluwe",
+    ],
+    boundariesFrom: "extract", // every commune lies well inside the Belgium extract
+    credits: [
+      "Map data © OpenStreetMap contributors · Buildings: UrbIS 3D, Paradigm (CC0) · Street trees: Bruxelles Mobilité (CC0)",
+      "Terrain: Copernicus DEM © DLR, Airbus DS",
+    ],
+    sources: "bxl", // UrbIS 3D buildings (urbis.ts), Bruxelles Mobilité's street trees (bxl.ts), OSM for the rest
+    // STIB's trams (route=tram, every ~8 min) and metro (lines 1, 2, 5, 6) and SNCB's trains (trains.ts stibConsist):
+    // the S and IC lines every 30 min, the numbered P trains, Eurostar, ICE and the night train as single trains
+    rail: { stock: "stib", tramInterval: 8, mainline: { line: "^(S\\d+|IC-\\d+[a-z]?)$", every: 30, single: 240 } },
+    osmExtract: "https://download.geofabrik.de/europe/belgium-latest.osm.pbf",
+    geoidM: 45.41, // EGM2008 at the Grand-Place (PROJ cs2cs EPSG:4326+3855 -> 4979: 45.406 m)
+    groundH: 65, // lower town ~20 m a.s.l. + geoid (the upper town ~70 m, the south-east ~120 m)
+    // heightBase unset: the height pass's -100…555 m ellipsoid holds the Senne (~58 m), the Forêt de Soignes (~170 m)
+    // and the towers (Tour du Midi, 150 m over ~65 m)
+    // OSM buildings (roofs from roof:shape, else the town houses gabled; heights from height/building:levels) and
+    // crowns from land cover
+    look: "styled",
+    style: "brussels", // Stuttgart's look with pitched slate and tile roofs and Brussels walls (styles.ts)
+    // the Brussels-Capital Region (OSM relation 54094, admin_level 4): the union of its 19 communes
+    outline: { relations: [54094] },
+  },
 };
 
 export const CITIES: Record<string, City> = {
@@ -519,6 +560,7 @@ export const CITIES: Record<string, City> = {
   krakow: { title: "Kraków", region: "wieliczka", center: [50.0585, 19.9365], widthM: 1600 },
   tbilisi: { title: "Tbilisi", region: "tbilisi-north", center: [41.6945, 44.8045], widthM: 2200 },
   munich: { title: "Munich", region: "munich", center: [48.1420, 11.5800], widthM: 4500 },
+  brussels: { title: "Brussels", region: "brussels", center: [50.8467, 4.3525], widthM: 2000 },
 };
 
 export const DEFAULT_CITY = "tel-aviv-yafo";
