@@ -43,7 +43,7 @@ Brussels (region `brussels`, rendered procedurally from UrbIS 3D, OSM and the st
 
 > Map data © OpenStreetMap contributors · Buildings: UrbIS 3D, Paradigm (CC0) · Street trees: Bruxelles Mobilité (CC0) · Terrain: Copernicus DEM © DLR, Airbus DS
 
-Each region lists its own credit lines in `pipeline/src/places.ts` (`credits`).
+Each region lists its own credit lines in its `regions/<id>/region.ts` (`credits`).
 
 ## Data sources
 

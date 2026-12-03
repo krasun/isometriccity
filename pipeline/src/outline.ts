@@ -1,5 +1,5 @@
 /**
- * A region's map shape (places.ts `outline`): an OSM boundary relation from the region's extract plus
+ * A region's map shape (Region `outline`): an OSM boundary relation from the region's extract plus
  * extra boxes, as a union of polygons. Fetch and render skip what lies outside, export fades the map
  * edge along it (instead of along the areas' bboxes).
  */

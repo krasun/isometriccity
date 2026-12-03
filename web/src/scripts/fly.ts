@@ -1,5 +1,5 @@
 /**
- * Fly a biplane over the map (places.ts `effects.fly`). A round button in the corner column (or F) takes off from
+ * Fly a biplane over the map (Region `effects.fly`). A round button in the corner column (or F) takes off from
  * the middle of the screen; the arrows or WASD bank it into turns and change its speed, and a finger or the mouse
  * held on the map steers it towards that point. The map follows it. F, Esc or the button again lands it (it is
  * simply gone). The plane is a 3D model (biplane.ts, three.js, loaded at the first take-off) seen like the map and
@@ -17,7 +17,7 @@ type ToScreen = (x: number, y: number) => [number, number];
 
 export interface FlyHost {
   enu2px: number[][];
-  /** the region's typical ground height in the ENU frame (places.ts groundH) */
+  /** the region's typical ground height in the ENU frame (Region `groundH`) */
   groundZ: number;
   /** [x0, y0, x1, y1] global art px of the map, kept inside */
   bounds: number[];

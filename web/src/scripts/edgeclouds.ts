@@ -1,5 +1,5 @@
 /**
- * Clouds framing the map's edge (places.ts `effects.edgeClouds`, or `?edgeclouds` on any region): instead of fading into
+ * Clouds framing the map's edge (Region `effects.edgeClouds`, or `?edgeclouds` on any region): instead of fading into
  * the dark page, the map lies in a sea of cloud, thinning into fog and stray cumulus over its rim, as on a painted world map.
  *
  * Where the map ends: read from the region's coarsest tiles, which the viewer loads first anyway. Every pixel that is not

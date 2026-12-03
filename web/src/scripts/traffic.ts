@@ -15,7 +15,7 @@
  * ahead waits behind it, and one doesn't cross the tracks where a tram is about to pass (trams run on a
  * timetable, so where they will be in a few seconds is known). Trams never wait for cars.
  *
- * Regions with `life` (places.ts) can have detailed vehicles (body and cabin, windows, lights, shadows cast like
+ * Regions with `life` (regions/<id>/region.ts) can have detailed vehicles (body and cabin, windows, lights, shadows cast like
  * the render's) and coach parks: rows of parked coaches, and coaches that drive to a park (at each junction the
  * way that brings them nearer, by distances found once over the road graph) and from it out to a main road.
  */

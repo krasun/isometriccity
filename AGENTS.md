@@ -10,20 +10,23 @@ the site is Astro + OpenSeadragon.
    proprietary imagery or geometry, not even "just for reference" or as a style source. The project was
    rebuilt once to remove Google-derived content. If a source's licence is unclear, stop and ask.
 2. **Every source gets credited.** A new data source is not done until it is in `ATTRIBUTION.md` (source,
-   use, licence, obligations), in the region's `credits` in `pipeline/src/places.ts` (shown on the map's
-   video mode and on social clips), and in the site's per-region links (see "The site" below).
+   use, licence, obligations), and in the region's own `regions/<id>/region.ts`: `credits` (shown on the map's
+   video mode and on social clips) and `site` (the footer's credits and the home page's sources; see "The site" below).
 3. **Keep the licence terms intact**: "© OpenStreetMap contributors" visible wherever the map or a video is
    shown (ODbL); Copernicus DEM text as written in `ATTRIBUTION.md`; "Painted with AI" on clips and in the
    credits of every region with painted tiles; the `pipeline/` stays published as the method to recreate the
    derived database (ODbL).
-4. **Stay inside your region and the files you were asked to change.** Never re-export, repaint or publish
-   another region. Never stop the user's dev server (`astro dev stop`): they keep it open while you work (any
+4. **Stay inside your region and the files you were asked to change.** A region is its folder,
+   `regions/<id>/`: a city or region change that needs another shared file is a sign something is missing from the
+   folder's format; say so. Never re-export, repaint or publish another region. Never stop the user's dev server (`astro dev stop`): they keep it open while you work (any
    port; the dev server prints it). Don't touch `web/` while a film render (`pipeline/src/film.ts`) is running:
    hot reload breaks the capture.
 5. **Shared code runs for every region.** `renderer.ts`, `page/ground.ts`, `ground.ts`, `scene.ts` and the paint
-   assembly are global: a change shows up in every region on its next run. A new look feature is a field of the
-   style presets (`pipeline/src/styles.ts`) whose value in the existing presets keeps their look; a data reader
-   goes behind the region's `sources`. Check it on another region's test patch (`rothschild`, `schlossplatz`,
+   assembly are global: a change shows up in every region on its next run. A new look feature is a field of
+   `StylePreset` (`pipeline/src/styles.ts`) with its "off" value in `OFF`, switched on only in the preset that wants
+   it (presets list what they have on; none inherits from another); a data reader goes behind the region's
+   `sources` (`pipeline/src/sources/`). Ask a capability of the source (`sourceOf(region).lod2`), never its name,
+   where several sources share a behaviour. Check it on another region's test patch (`rothschild`, `schlossplatz`,
    `jelacic`, Wieliczka's, `grand-place`) pixel for pixel.
 6. **Never delete `data/derived/`** (renders, height passes and, above all, paintings: hours of image
    generation each) or `data/web-state/` (what is published). `data/web/` is only the unpublished cache.
@@ -36,17 +39,41 @@ the site is Astro + OpenSeadragon.
 8. Tile coordinates are fixed by a region's `origin` and `headingDeg`. **Never change them for a region
    that has tiles**: every tile, paint and link would move.
 
+## Where things are
+
+A change for one city should touch one folder. Shared files hold code, not per-region tables.
+
+| What | Where | Shared? |
+|---|---|---|
+| A region: camera, borders, data sources, life, cities, credits | `regions/<id>/region.ts` | no |
+| Its areas (bboxes) | `regions/<id>/areas.ts` | no |
+| Its clips' shots, QA spots | `regions/<id>/shots.ts` | no |
+| Its painter's prompt, facades | `regions/<id>/paint.ts` | no |
+| Its OSM fixes | `regions/<id>/osm-fixes.json` | no |
+| Its hand-built landmarks | `pipeline/src/landmarks/<id>.ts` (registered in `landmarks.ts`) | one line |
+| The list of regions | `regions/index.ts` (one line each, A to Z) | one line |
+| A data source: capabilities, credit, downloads | `pipeline/src/sources/<id>.ts`, `<id>.fetch.ts`, a line in `sources/index.ts` | one line |
+| Rolling stock | `web/src/scripts/stock/<id>.ts`, a line in `stock/index.ts` | one line |
+| Look features | `pipeline/src/styles.ts`: `StylePreset`, `OFF`, the presets | one line each |
+| What a region / a source is (types) | `pipeline/src/region.ts`, `source.ts` | yes |
+| The pipeline's steps, the renderer, the viewer | `pipeline/src/*.ts`, `pipeline/page/`, `web/src/scripts/` | yes: Hard rule 5 |
+
+The three `index.ts` lists are merged line by line (`.gitattributes`), so two pull requests that each add a region, a
+source or a stock do not conflict. Keep them one export per line, A to Z. `places.ts` and `areas.ts` only join the
+folders into `REGIONS`, `CITIES` and `AREAS`: never add a region there.
+
 ## Concepts
 
-- **Region** (`REGIONS` in `pipeline/src/places.ts`): one flat map. One camera in a local East-North-Up frame
+- **Region** (`regions/<id>/region.ts`; `REGIONS` in `pipeline/src/places.ts` joins them): one flat map. One camera in a local East-North-Up frame
   at `origin`, one tile pyramid on R2 under `regions/<region>/` (see Hosting). Accurate for cities within ~150 km
   of the origin, which share the map and can be scrolled between.
-- **City** (`CITIES` in `places.ts`): a named view into a region. `/<city-slug>` opens the region centred
+- **City** (`cities` in the region's `region.ts`; `CITIES` in `places.ts`): a named view into a region. `/<city-slug>` opens the region centred
   on it. Slugs are lowercase, ASCII, hyphenated (`tel-aviv-yafo`); capitalised links redirect (404 page).
-- **Area** (`AREAS` in `pipeline/src/areas.ts`): a bbox the pipeline fetches, renders and paints. Belongs
+- **Area** (`regions/<id>/areas.ts`; `AREAS` in `pipeline/src/areas.ts`): a bbox the pipeline fetches, renders and paints. Belongs
   to one region; CLIs call `openArea(name)`, which switches the camera to that region. Areas of a region may
   overlap (export takes each tile from the area it lies deepest inside; paint reuses the neighbours' windows).
-- **Sources** (`sources` on the region): where buildings, trees and terrain come from beyond OSM. `"tlv"`
+- **Sources** (`sources` on the region; one descriptor per source in `pipeline/src/sources/<id>.ts`, its downloads
+  in `sources/<id>.fetch.ts`): where buildings, trees and terrain come from beyond OSM. `"tlv"`
   (Tel Aviv municipal GIS), `"lgl"` (LGL Baden-Württemberg LoD2, nDOM1 crowns, DGM1 terrain), `"zg3d"` (Zagreb's
   LoD2 model), `"gugik"` (Polish GUGiK LoD2, BDOT10k, NMT/NMPT, orthophoto), `"bayern"` (Bavarian LoD2, DGM1 and the
   Einzelbäume tree inventory), `"bxl"` (Brussels: UrbIS 3D LoD2 through the ZG3D
@@ -70,7 +97,7 @@ the site is Astro + OpenSeadragon.
   export downloads when it's missing locally) and empties the cache. A contributor who publishes a region to
   their own bucket must include `state.json`. Tiles are AVIF only: don't build a WebP fallback for a new region
   (Tel Aviv's old WebP pyramid is legacy).
-- **OSM fixes** (`pipeline/osm-fixes/<region>.json`, `pipeline/src/osmfix.ts`): what OSM gets wrong or leaves out
+- **OSM fixes** (`regions/<region>/osm-fixes.json`, `pipeline/src/osmfix.ts`): what OSM gets wrong or leaves out
   (a court's surface, a track nobody mapped), each checked against an open orthophoto and written down with its
   evidence. `fetch` applies them to every download; `npx tsx src/osmfix.ts <area>` applies them to raw files already
   there. Fix the data here, not with a renderer rule that guesses; the user sends them upstream to OSM.
@@ -113,7 +140,8 @@ Record URL + licence + the exact credit wording of each:
 
 ### 3. Configure
 
-**`places.ts` region.** Required: `title`, `origin` (the central square), `headingDeg`, `country`,
+**`regions/<id>/region.ts`** (copy the folder of the region closest to yours; add its line to
+`regions/index.ts`). `region`: required: `title`, `origin` (the central square), `headingDeg`, `country`,
 `municipalities`, `credits`, `geoidM`, `groundH` (typical ground ellipsoid height = level a.s.l. + geoid).
 Optional, from the worked examples:
 
@@ -130,18 +158,22 @@ Optional, from the worked examples:
 | `pigeons` | squares the pigeon flocks circle over | Stuttgart, Zagreb |
 | `signs` | rotating rooftop signs | Stuttgart (Bonatzbau star) |
 
-New liveries or a new animal mean code in `web/src/scripts/` (`trains.ts`, `sky.ts`; Tel Aviv's parakeets are
-switched on by region id in `map.ts`).
+New liveries are a module of `web/src/scripts/stock/` (`rail.stock` names it; a line in `stock/index.ts`); a new
+animal means code in `web/src/scripts/` (`sky.ts`), switched on by a field of the region's `life` (Tel Aviv's
+`parakeets`), never by a region id.
 
-**`places.ts` city**: `title`, `region`, `center`, `widthM` (opening view).
+**`cities`** (in the same file): `title`, `center`, `widthM` (opening view); `sources` and `madeBy` only where a
+city differs from its region (Kraków).
 
-**`areas.ts`**: start with a ~1 km test patch (`rothschild`, `schlossplatz`, `jelacic`, `grand-place`), then cover the city in
+**`regions/<id>/areas.ts`**: start with a ~1 km test patch (`rothschild`, `schlossplatz`, `jelacic`, `grand-place`), then cover the city in
 overlapping areas of ≤ ~150 km² (bigger ones run out of memory in `scene`/`render`; split tall strips).
 
-**New data sources** go behind the region's `sources` in `fetch.ts`, `ground.ts` and `scene.ts`, with a
-reader module like `lgl.ts`/`lod2.ts` or `zg3d.ts`. Never assume another region's files exist. A new `sources`
-value also needs its line in `render.ts` `ATTRIBUTIONS`, and decides in `scene.ts` (`LOD2`, `OSM_MESH`) which
-buildings and trees come from it and which from OSM.
+**New data sources** are a descriptor `pipeline/src/sources/<id>.ts` (its credit in the render manifest and what it
+provides, as the capabilities of `source.ts`: `lod2`, `osmFill`, `survey`, `dgm`…), a line in `sources/index.ts`,
+its downloads in `sources/<id>.fetch.ts` (hooks called by `fetch.ts`) and a reader module like `lgl.ts`/`lod2.ts`
+or `zg3d.ts`. A source with the products of an existing one (another German state survey: `survey`) needs nothing
+else. What only your source does (its own format, its own filters) is a block behind `region.sources === "<id>"`
+in `scene.ts` or `ground.ts`. Never assume another region's files exist.
 
 ### 4. Look
 
@@ -157,7 +189,7 @@ and `building:colour`/`building:material` refine roofs and walls. Tree crowns: a
 **Painted.** The look comes from repainting every 1024 px window of the render with an image model, not from
 the render itself (flat massing and aerial photos were both rejected).
 
-- **Prompt per region**: add the region to `LOCAL` in `pipeline/src/paint.ts` (paint refuses to run without
+- **Prompt per region**: `LOCAL` in `regions/<id>/paint.ts` (paint refuses to run without
   it): what the ground shows, the render's colour code, local materials, the tree sheet. `inventionChecks: true`
   refuses windows with invented roofs or invented detail (tuned on Zagreb; check on your paintings first).
 - **Backends**: the Codex CLI (`codex exec`, logged in with a ChatGPT account; `CODEX_MODEL` picks the model),
@@ -192,12 +224,14 @@ the render itself (flat massing and aerial photos were both rejected).
 
 ### 5. The site
 
-Per-region tables to extend for a new region (until they move into `places.ts`):
+What the site says about a region is in its folder; no page or script names a region:
 
-- `web/src/scripts/map.ts`: the footer's source links and "Made by" line (`REGION === …`).
-- `web/src/authors.ts`: `AUTHORS` (makers, their sites and cities: author pages, "Made by" on cards and maps).
-- `web/src/pages/index.astro`: `SOURCES` (links), `PAINTED`.
-- `pipeline/src/film.ts` `FILMS` (shots per city) and `pipeline/src/tour.ts` `PLACES` (screenshot spots).
+- `regions/<id>/region.ts` `site`: `credits` (the footer's source links, each licence's wording), `madeBy`
+  (the footer's "Made by"), `sources` (the home page card's links), `painted`.
+- `regions/<id>/shots.ts`: `FILMS` (shots per city, for `pipeline/src/film.ts`) and `TOUR` (screenshot spots, for
+  `tour.ts` with `TOUR_REGION=<id>`).
+- `web/src/authors.ts`: `AUTHORS` (makers, their sites and cities: author pages, "Made by" on cards). The one
+  table outside the folder: people, not regions.
 
 ### 6. Run (per area; see README for flags)
 
@@ -229,7 +263,7 @@ Before calling a rebuild done, look at tiles, not only at world.json.
 
 - Open `http://localhost:<port>/<city-slug>` (the dev server prints the port): centred on the city, no console
   errors, borders (`B`), traffic (`T`), raw render (`P`), credits correct. `?at=lat,lon,km` and `#metro` work.
-- `npm -w pipeline exec tsx src/tour.ts` (with your `PLACES`) for screenshots; look at them.
+- `TOUR_REGION=<region> npm -w pipeline exec tsx src/tour.ts <city URL>` (with your `TOUR` places) for screenshots; look at them.
 - `npm -w pipeline exec tsx src/traffictest.ts` for jams and overlaps on the new road network.
 - Typecheck: `cd pipeline && ../node_modules/.bin/tsc --noEmit -p .` and the same in `web/`.
 
@@ -237,7 +271,7 @@ Before calling a rebuild done, look at tiles, not only at world.json.
 
 `pipeline/src/film.ts` renders a deterministic clip from the running site (square 1080, 60 fps, poses +
 eased moves, crisp (`--blur 8` for motion blur), light grain, city name fading in at the end, credits always
-visible). Add the city's shots to its `FILMS` (render with `--city <slug>`, another shot list with `--film`),
+visible). Add the city's shots to `FILMS` in its region's `shots.ts` (render with `--city <slug>`, another shot list with `--film`),
 check with `--preview`, then render (~1 h). Output goes to `video/<city-slug>.mp4`; the GitHub GIF is made from a
 landscape render (`--size 960x540 --fps 30 --grain 0`), 2.5× faster, 480 px, 12 fps, ffmpeg palette +
 `gifsicle --lossy` (keep it ≲ 4 MB). `beforeafter.ts` wipes production against the dev cache.

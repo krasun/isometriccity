@@ -1,5 +1,5 @@
 /**
- * Presets of the procedural look (places.ts `look: "styled"`): what the renderer (page/renderer.ts) draws
+ * Presets of the procedural look (Region `look: "styled"`): what the renderer (page/renderer.ts) draws
  * for a region, as data. A region picks one by name (`style`, default "stuttgart"). Pure data, shared by
  * the renderer page and the pipeline.
  *

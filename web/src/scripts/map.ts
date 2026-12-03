@@ -61,7 +61,7 @@ const legacy = modern ? null : json<Record<string, Index>>("tiles.json");
 /** a layer's tile index; the photo layer's only when it is first shown */
 const layerIndex = (layer: "map" | "photo") => (legacy ? legacy.then((all) => all[layer] ?? {}) : json<Index>(files[`tiles-${layer}`]!));
 const [borders, mapIndex] = await Promise.all([json<Border[]>(files.borders ?? "borders.json"), layerIndex("map")]);
-/** place names (places.ts labels; export.ts): [kind ("d" district, "s" sight), name, y, x] in art pixels */
+/** place names (Region `labels`; export.ts): [kind ("d" district, "s" sight), name, y, x] in art pixels */
 let labels: Array<[string, string, number, number]> = [];
 if (files.labels) json<typeof labels>(files.labels).then((l) => (labels = l));
 const [ox, oy] = world.origin;
@@ -566,7 +566,7 @@ if (preview) {
 //                       date while you pan; #@x,y,zoom without the x (older links) is OpenSeadragon's viewport zoom
 //   ?at=lat,lon[,km]    a place, with the screen width in km (default 1.5)
 //   #metro              the whole region with borders
-//   otherwise           the page's city (centre + width from places.ts)
+//   otherwise           the page's city (centre + width from its region.ts)
 /** the hash this page last wrote (replaceState fires no hashchange, but keep it to tell links from our own updates) */
 let written = "";
 viewer.addOnceHandler("open", () => {
@@ -627,7 +627,7 @@ const licenceCredits = [
   // the region's own data sources (regions/<id>/region.ts `site.credits`)
   ...SITE.credits,
   `<span title="© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA">Copernicus DEM</span>`,
-  // painted regions say so (their credits in places.ts carry the label for clips too)
+  // painted regions say so (their region's `credits` carry the label for clips too)
   ...(REGIONS[REGION].credits.some((c) => /painted with ai/i.test(c)) ? ["Painted with AI"] : []),
 ];
 // a maker's name links to their author page (web/src/authors.ts), which links on to their own site

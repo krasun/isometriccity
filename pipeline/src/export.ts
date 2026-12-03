@@ -62,7 +62,7 @@ const SPLIT = CAMERA.tile / TS;  // web tiles per art tile edge
 const NATIVE_Z = 8;
 const MIN_Z = 2;
 /** AVIF q50 ≈ the old WebP q72 in PSNR at ~40% fewer bytes (measured on painted tiles). A region can pick its own
- *  encoder (places.ts `avif`): effort 2 at q56 matches effort 4 at q50 in PSNR (32.7 dB) at ~8× the encode speed and
+ *  encoder (Region `avif`): effort 2 at q56 matches effort 4 at q50 in PSNR (32.7 dB) at ~8× the encode speed and
  *  ~12% more bytes (160 Stuttgart tiles). */
 const FORMAT = "avif";
 const avif = () => REGIONS[activeRegion()].avif ?? { quality: 50, effort: 4 };
@@ -671,10 +671,10 @@ function placeKind(t: Record<string, string>) {
 }
 
 /**
- * The viewer's search index (places.ts effects.search; web search.ts): every named street (from the areas' roads,
+ * The viewer's search index (Region `effects`.search; web search.ts): every named street (from the areas' roads,
  * at the point of its line nearest the middle of all its parts) and the named places of the region's OSM extract
  * (FILTERS.search: settlements, sights, public buildings, parks, stations…), on the real ground, inside the map.
- * Where the region lists more name tags (places.ts `searchNames`: `name:en` in Tbilisi), a street or place is listed
+ * Where the region lists more name tags (Region `searchNames`: `name:en` in Tbilisi), a street or place is listed
  * under each of them too, as entries of their own.
  * data/search: [name, kind (0 street, 1 settlement or district, 2 place), x, y (global art px), what it is].
  */
@@ -732,7 +732,7 @@ async function exportSearch(areas: string[], heights: Heights, [bx0, by0, bx1, b
 }
 
 /**
- * The renderer's height pass for the web, in regions with a biplane (places.ts effects.fly): fly.ts lays the plane's
+ * The renderer's height pass for the web, in regions with a biplane (Region `effects`.fly): fly.ts lays the plane's
  * shadow over roofs, walls and crowns with it. Per render tile its surface heights as rendered (256² px, 4 art px
  * each; R·256 + G centimetres over the region's height base, alpha 0 where there is no surface), as lossless WebP
  * under tiles/height/<tx>/<ty>.webp, and data/tiles-height: each tile's content hash.

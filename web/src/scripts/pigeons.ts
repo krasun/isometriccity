@@ -1,5 +1,5 @@
 /**
- * Pigeons on a square (places.ts `life.pigeons`): a flock walking and pecking on the paving; now and then the
+ * Pigeons on a square (Region `life.pigeons`): a flock walking and pecking on the paving; now and then the
  * whole flock takes off, wheels round over the square and lands somewhere else on it. Drawn larger than life
  * (a pigeon would be a pixel) and only when zoomed in close, with shadows cast like the styled render's.
  */

@@ -1,6 +1,6 @@
 /**
  * The orthographic isometric camera of a region, shared by the renderer (browser), the pipeline
- * (Node) and the web viewer. Pure math; the only dependency is the region table in places.ts.
+ * (Node) and the web viewer. Pure math; the only dependency is the region table (places.ts, from regions/).
  *
  * World frame: local East-North-Up (ENU) tangent plane at the region's origin on the WGS84
  * ellipsoid. Screen: x right, y down, in "art pixels" of MPP meters; tile (tx, ty) covers
