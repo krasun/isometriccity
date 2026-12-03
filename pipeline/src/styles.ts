@@ -3,9 +3,11 @@
  * for a region, as data. A region picks one by name (`style`, default "stuttgart"). Pure data, shared by
  * the renderer page and the pipeline.
  *
- * A new look feature is a field here whose value in the existing presets keeps their look unchanged (check
- * the Stuttgart test patch pixel for pixel), not a flag on each region. Regions in the same country or
- * climate share a preset.
+ * A new look feature is a field of StylePreset with its "off" value in OFF below: one line each, and no existing
+ * preset changes (check a test patch pixel for pixel). The preset that wants it switches it on, in one more line.
+ * A preset lists only what it has on; nothing is inherited from another preset, so a feature added to Stuttgart
+ * never reaches Munich or Brussels unasked. Regions in the same country or climate share a preset; a region can
+ * also carry its own (`style: preset({ … })` in its regions/<id>/region.ts).
  */
 import type { BuildingKind } from "./lod2.ts";
 
@@ -189,16 +191,107 @@ const PL_HOMES = [
   [0.66, 0.67, 0.69],
 ];
 
-/** Stuttgart (the first styled region): contact shadows only. */
-const STUTTGART: StylePreset = { castShadow: null, walls: null, monumental: [], eaves: { overhang: 0.4, verge: 0.25, gutters: false }, creaseInk: 0.55, eavesShadow: true, sawtoothRoofs: 10000, trunks: false, streetDetail: true, lawns: false, richTrees: false, bushes: false, bridgeDetail: true, bridgeAbutments: true, bridgeParapets: "outer", powerLines: true, playgrounds: true, waterDetail: true, parkedCars: true, barriers: false, streetLamps: true, roofsOnPosts: false, streetFurniture: false, closedLines: true, roofDetail: true, bigRoofs: true, flatRoofDetail: true, insetWindows: true, wholeWindows: true, constructionSites: true, pitchMarkings: true, greenhouses: true, concreteYards: true, industrialYards: true, crops: true, softGrass: true, graves: true, pathInk: true, gardens: true, treeShadow: { alpha: 0.6, blur: 0.4 }, repaint: true, ink: { strength: 0.75, from: 0.35, to: 1.2, ao: 0.38 }, roofFloor: 0, osmRoofs: null, osmParts: false, osmLevels: null, softBanks: false, townRoofs: null };
+/**
+ * Every feature off: what a preset is before it switches anything on. A new field gets its "off" value here (the
+ * value that draws what was drawn before the field existed), so no preset has to be touched for it.
+ */
+const OFF: StylePreset = {
+  castShadow: null,
+  walls: null,
+  monumental: [],
+  eaves: null,
+  trunks: false,
+  streetDetail: false,
+  lawns: false,
+  richTrees: false,
+  bushes: false,
+  bridgeDetail: false,
+  bridgeAbutments: false,
+  bridgeParapets: "both",
+  powerLines: false,
+  playgrounds: false,
+  waterDetail: false,
+  parkedCars: false,
+  barriers: false,
+  streetLamps: false,
+  roofsOnPosts: false,
+  streetFurniture: false,
+  closedLines: false,
+  roofDetail: false,
+  bigRoofs: false,
+  flatRoofDetail: false,
+  insetWindows: false,
+  wholeWindows: false,
+  constructionSites: false,
+  pitchMarkings: false,
+  greenhouses: false,
+  concreteYards: false,
+  industrialYards: false,
+  crops: false,
+  softGrass: false,
+  graves: false,
+  pathInk: false,
+  gardens: false,
+  treeShadow: null,
+  repaint: false,
+  ink: { strength: 0.75, from: 0.35, to: 1.2, ao: 0.38 },
+  roofFloor: 0,
+  creaseInk: 0,
+  eavesShadow: false,
+  sawtoothRoofs: 0,
+  osmRoofs: null,
+  osmParts: false,
+  osmLevels: null,
+  softBanks: false,
+  townRoofs: null,
+};
+
+/** A preset: OFF with the listed fields switched on. */
+export const preset = (on: Partial<StylePreset>): StylePreset => ({ ...OFF, ...on });
 
 export const STYLES = {
   /** Stuttgart (the first styled region): contact shadows only. */
-  stuttgart: STUTTGART,
+  stuttgart: preset({
+    eaves: { overhang: 0.4, verge: 0.25, gutters: false },
+    streetDetail: true,
+    bridgeDetail: true,
+    bridgeAbutments: true,
+    bridgeParapets: "outer",
+    powerLines: true,
+    playgrounds: true,
+    waterDetail: true,
+    parkedCars: true,
+    streetLamps: true,
+    closedLines: true,
+    roofDetail: true,
+    bigRoofs: true,
+    flatRoofDetail: true,
+    insetWindows: true,
+    wholeWindows: true,
+    constructionSites: true,
+    pitchMarkings: true,
+    greenhouses: true,
+    concreteYards: true,
+    industrialYards: true,
+    crops: true,
+    softGrass: true,
+    graves: true,
+    pathInk: true,
+    gardens: true,
+    treeShadow: { alpha: 0.6, blur: 0.4 },
+    repaint: true,
+    creaseInk: 0.55,
+    eavesShadow: true,
+    sawtoothRoofs: 10000,
+  }),
   /** Zagreb: Stuttgart's look as it was before parked cars and big roofs (the input its painter repaints). */
-  zagreb: { ...STUTTGART, eaves: null, sawtoothRoofs: 0, parkedCars: false, bigRoofs: false, insetWindows: false, wholeWindows: false, constructionSites: false, pitchMarkings: false, greenhouses: false, concreteYards: false, industrialYards: false, crops: false, softGrass: false, graves: false, pathInk: false, gardens: false, treeShadow: null, bridgeAbutments: false, powerLines: false, richTrees: false, roofDetail: false, waterDetail: false, playgrounds: false, streetLamps: false, bridgeDetail: false, streetDetail: false, creaseInk: 0, eavesShadow: false, flatRoofDetail: false },
+  zagreb: preset({
+    bridgeParapets: "outer",
+    closedLines: true,
+    repaint: true,
+  }),
   /** Polish towns (Wieliczka): cool, soft cast shadows, the shade side of a sunny day. */
-  poland: {
+  poland: preset({
     castShadow: [0.60, 0.64, 0.80],
     walls: {
       0: PL_HOMES,
@@ -220,7 +313,6 @@ export const STYLES = {
     bushes: true,
     bridgeDetail: true,
     bridgeAbutments: true,
-    bridgeParapets: "both",
     powerLines: true,
     playgrounds: true,
     waterDetail: true,
@@ -231,35 +323,16 @@ export const STYLES = {
     streetFurniture: true,
     closedLines: true,
     roofDetail: true,
-    bigRoofs: false,
-    flatRoofDetail: false,
-    insetWindows: false,
-    wholeWindows: false,
-    constructionSites: false,
-    pitchMarkings: false,
-    greenhouses: false,
-    concreteYards: false,
-    industrialYards: false,
-    crops: false,
-    softGrass: false,
-    graves: false,
-    gardens: false,
-    pathInk: false,
-    treeShadow: null,
-    repaint: false,
     // crisper: lines from smaller creases and darker, deeper corners
     ink: { strength: 0.9, from: 0.2, to: 0.75, ao: 0.55 },
-    creaseInk: 0,
-    eavesShadow: false,
-    sawtoothRoofs: 0,
-    osmRoofs: null, osmParts: false, osmLevels: null, softBanks: false, townRoofs: null,
-    roofFloor: 0,
-  },
+  }),
   /** Tbilisi: Stuttgart's look as it was when Tbilisi was rendered (Zagreb's: before parked cars, big roofs, crease ink
    *  and construction sites), with roof detail; sheet-metal roofs on the low houses, storeys from the city's own
    *  tagged buildings. */
-  tbilisi: {
-    castShadow: null, walls: null, monumental: [], eaves: null, trunks: false, streetDetail: false, lawns: false, richTrees: false, bushes: false, bridgeDetail: false, bridgeAbutments: false, bridgeParapets: "both", powerLines: false, playgrounds: false, waterDetail: false, parkedCars: false, barriers: false, streetLamps: false, roofsOnPosts: false, streetFurniture: false, closedLines: true, roofDetail: true, bigRoofs: false, flatRoofDetail: false, insetWindows: false, wholeWindows: false, constructionSites: false, pitchMarkings: false, greenhouses: false, concreteYards: false, industrialYards: false, crops: false, softGrass: false, graves: false, pathInk: false, gardens: false, treeShadow: null, repaint: true, ink: { strength: 0.75, from: 0.35, to: 1.2, ao: 0.38 }, creaseInk: 0, eavesShadow: false, sawtoothRoofs: 0,
+  tbilisi: preset({
+    closedLines: true,
+    roofDetail: true,
+    repaint: true,
     // galvanised and weathered sheet, painted rust-red, brown and green, some new clay tile
     osmRoofs: [
       [0.68, 0.69, 0.70], [0.68, 0.69, 0.70], [0.60, 0.61, 0.63], [0.60, 0.61, 0.63], [0.72, 0.70, 0.66],
@@ -273,17 +346,13 @@ export const STYLES = {
       other: [[700, 1], [1500, 3], [Infinity, 4]],
     },
     softBanks: true,
-    roofFloor: 0,
-    townRoofs: null,
-  },
+  }),
   /**
-   * Brussels (UrbIS 3D, OSM for the rest): Stuttgart's look with slate and tile roofs, the town houses OSM adds gabled,
-   * and Brussels walls: white and cream painted fronts, beige and blue stone, red and brown brick.
+   * Brussels (UrbIS 3D, OSM for the rest): Stuttgart's look as it was when Brussels was rendered, with slate and tile
+   * roofs, the town houses OSM adds gabled, and Brussels walls: white and cream painted fronts, beige and blue stone,
+   * red and brown brick.
    */
-  brussels: {
-    ...STUTTGART,
-    // Stuttgart features added after Brussels was rendered stay off, so Brussels keeps its look
-    greenhouses: false, concreteYards: false, industrialYards: false, crops: false, softGrass: false,
+  brussels: preset({
     walls: {
       // town houses (maisons bourgeoises): painted plaster, stone and brick fronts
       0: [
@@ -298,14 +367,68 @@ export const STYLES = {
       // offices: light stone and pale concrete
       5: [[0.90, 0.90, 0.88], [0.84, 0.84, 0.84], [0.88, 0.85, 0.78]],
     },
+    eaves: { overhang: 0.4, verge: 0.25, gutters: false },
+    streetDetail: true,
+    bridgeDetail: true,
+    bridgeAbutments: true,
+    bridgeParapets: "outer",
+    powerLines: true,
+    playgrounds: true,
+    waterDetail: true,
+    parkedCars: true,
+    streetLamps: true,
+    closedLines: true,
+    roofDetail: true,
+    bigRoofs: true,
+    flatRoofDetail: true,
+    insetWindows: true,
+    wholeWindows: true,
+    constructionSites: true,
+    pitchMarkings: true,
+    graves: true,
+    pathInk: true,
+    gardens: true,
+    treeShadow: { alpha: 0.6, blur: 0.4 },
+    repaint: true,
+    creaseInk: 0.55,
+    eavesShadow: true,
+    sawtoothRoofs: 10000,
     townRoofs: { maxHeight: 24, maxArea: 900, slate: 0.6 },
-  },
-  /** Munich: Stuttgart's look as of 2026-11-30, copied, not spread, so a later Stuttgart feature never changes Munich
-   *  unasked; mapped roof colours no darker than a named "black" roof. */
-  munich: { castShadow: null, walls: null, monumental: [], eaves: { overhang: 0.4, verge: 0.25, gutters: false }, creaseInk: 0.55, eavesShadow: true, sawtoothRoofs: 10000, trunks: false, streetDetail: true, lawns: false, richTrees: false, bushes: false, bridgeDetail: true, bridgeAbutments: true, bridgeParapets: "outer", powerLines: true, playgrounds: true, waterDetail: true, parkedCars: true, barriers: false, streetLamps: true, roofsOnPosts: false, streetFurniture: false, closedLines: true, roofDetail: true, bigRoofs: true, flatRoofDetail: true, insetWindows: true, wholeWindows: true, constructionSites: true, pitchMarkings: true, greenhouses: false, concreteYards: false, industrialYards: false, crops: false, softGrass: false, graves: true, pathInk: true, gardens: true, treeShadow: { alpha: 0.6, blur: 0.4 }, repaint: true, ink: { strength: 0.75, from: 0.35, to: 1.2, ao: 0.38 }, roofFloor: 0.3, osmRoofs: null, osmParts: false, osmLevels: null, softBanks: false, townRoofs: null },
+  }),
+  /** Munich: Stuttgart's look as of 2026-11-30; mapped roof colours no darker than a named "black" roof. */
+  munich: preset({
+    eaves: { overhang: 0.4, verge: 0.25, gutters: false },
+    streetDetail: true,
+    bridgeDetail: true,
+    bridgeAbutments: true,
+    bridgeParapets: "outer",
+    powerLines: true,
+    playgrounds: true,
+    waterDetail: true,
+    parkedCars: true,
+    streetLamps: true,
+    closedLines: true,
+    roofDetail: true,
+    bigRoofs: true,
+    flatRoofDetail: true,
+    insetWindows: true,
+    wholeWindows: true,
+    constructionSites: true,
+    pitchMarkings: true,
+    graves: true,
+    pathInk: true,
+    gardens: true,
+    treeShadow: { alpha: 0.6, blur: 0.4 },
+    repaint: true,
+    roofFloor: 0.3,
+    creaseInk: 0.55,
+    eavesShadow: true,
+    sawtoothRoofs: 10000,
+  }),
 } satisfies Record<string, StylePreset>;
 
 export type StyleName = keyof typeof STYLES;
 
-/** The preset of a region's `style` (default "stuttgart"). */
-export const styleOf = (name: StyleName | undefined): StylePreset => STYLES[name ?? "stuttgart"];
+/** The preset of a region's `style`: a name in STYLES (default "stuttgart") or the region's own preset. */
+export const styleOf = (style: StyleName | StylePreset | undefined): StylePreset =>
+  typeof style === "object" ? style : STYLES[style ?? "stuttgart"];
