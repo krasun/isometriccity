@@ -1,6 +1,6 @@
 /**
  * Trains on the real lines (OSM route relations, exported by pipeline/src/export.ts exportTrains): Stadtbahn,
- * S-Bahn, regional and long-distance trains; in regions with local stock (places.ts `rail`: Zagreb, Tbilisi) street
+ * S-Bahn, regional and long-distance trains; in regions with local stock (Region `rail.stock`, a module of stock/: Zagreb, Tbilisi) street
  * trams, the metro and funicular cars too. Each line shuttles: out along one direction's relation, a
  * turnaround at the end, back along the other's (the Stadtbahn end to end; mainline trains come in over the
  * map edge to the Hbf terminus and leave the same way). Between stops a train accelerates, cruises and
@@ -12,9 +12,10 @@
  */
 
 import { ink } from "./ink.ts";
+import * as STOCK from "./stock/index.ts";
+import { GLASS, ICE, LIGHT, RED, type Car, type Consist, type Livery, type RGB } from "./stock/types.ts";
 
 type Vec3 = [number, number, number];
-type RGB = [number, number, number];
 
 interface EncodedLine { k: number; r: string; c: string; i: number; b: number; w: number[]; st: number[] }
 interface Encoded { v: 1; n: number[]; s: number[]; vis: number[]; l: EncodedLine[] }
@@ -52,137 +53,21 @@ export function decodeTrains(data: Encoded): Line[] {
 }
 
 // ---- rolling stock ------------------------------------------------------------------------------
-/** body colour, roof colour, bands on the sides and ends: [from, to] height (m) and colour */
-interface Livery { body: RGB; roof: RGB; bands: Array<[number, number, RGB]> }
-/** `tilt`: the body follows the track's grade (a funicular car on its incline); otherwise it stands level */
-interface Car { len: number; wid: number; hei: number; liv: Livery; gap: number; tilt?: boolean }
-/** whose rolling stock (places.ts Region `rail.stock`); default Stuttgart's SSB and DB */
-export type Stock = "zet" | "mpk" | "tbilisi" | "stib" | undefined;
+/** whose rolling stock (Region `rail.stock`: a module of stock/); default Stuttgart's SSB and DB */
+export type Stock = string | undefined;
 
-const RED: RGB = [206, 32, 38], LIGHT: RGB = [208, 210, 214], GLASS: RGB = [34, 40, 52];
 // SSB DT 8 (yellow, navy window band, grey roof), DB ET 430 S-Bahn, DB double-deck regional coaches and
 // their locomotive, ICE / Flixtrain
 const DT8: Livery = { body: [244, 200, 16], roof: LIGHT, bands: [[1.2, 2.55, [30, 38, 74]]] };
 const ET430: Livery = { body: RED, roof: LIGHT, bands: [[0.35, 0.95, LIGHT], [1.35, 2.35, GLASS]] };
 const DOSTO: Livery = { body: RED, roof: LIGHT, bands: [[0.3, 0.75, [176, 178, 184]], [1.05, 1.85, GLASS], [2.75, 3.55, GLASS]] };
 const LOCO: Livery = { body: RED, roof: [150, 152, 158], bands: [[0.3, 0.8, [60, 62, 68]], [2.7, 3.3, GLASS]] };
-const ICE: Livery = { body: [242, 242, 242], roof: [214, 216, 220], bands: [[0.9, 1.15, RED], [1.55, 2.4, GLASS]] };
 const FLX: Livery = { body: [110, 196, 32], roof: LIGHT, bands: [[1.55, 2.4, GLASS]] };
-// Zagreb. ZET blue: the low-floor TMK 2200 (blue, white waist stripe, grey skirt and roof equipment), the older
-// ČKD T4 + B4 sets (blue with cream window surrounds and roofs), the Uspinjača cars (blue, cream window band);
-// HŽPP: white EMUs with a blue skirt, blue locomotives, white coaches with a blue band
-const ZET: RGB = [22, 82, 164], CREAM: RGB = [232, 222, 192], HZ: RGB = [26, 64, 140], WHITE: RGB = [236, 237, 236];
-const TMK2200: Livery = { body: ZET, roof: [204, 208, 214], bands: [[0.22, 0.6, [74, 78, 86]], [0.78, 0.92, WHITE], [1.0, 2.4, GLASS]] };
-const T4: Livery = { body: ZET, roof: [206, 200, 182], bands: [[0.95, 1.1, CREAM], [1.1, 2.15, GLASS], [2.15, 2.9, CREAM]] };
-const USPINJACA: Livery = { body: ZET, roof: [190, 194, 200], bands: [[1.0, 1.2, CREAM], [1.2, 2.2, GLASS]] };
-const HZ_EMU: Livery = { body: WHITE, roof: LIGHT, bands: [[0.3, 1.05, HZ], [1.4, 2.35, GLASS]] };
-const HZ_LOCO: Livery = { body: HZ, roof: [150, 152, 158], bands: [[0.3, 0.8, [60, 62, 68]], [1.0, 1.15, WHITE], [2.7, 3.3, GLASS]] };
-const HZ_COACH: Livery = { body: WHITE, roof: [196, 198, 202], bands: [[0.5, 0.95, HZ], [1.55, 2.4, GLASS]] };
-// Tbilisi. Metro 81-717M (light grey, red lines at the waist and under the roof); Georgian Railway: the Stadler KISS
-// (white, red band between the decks, grey roof), the 4E10 locomotive (dark red over grey) with coaches whose white
-// and red is assumed; the funicular (red frame, black glass)
-const METRO_GREY: RGB = [222, 221, 220], GE_RED: RGB = [200, 34, 44], BLACK: RGB = [26, 28, 32];
-const M81717: Livery = { body: METRO_GREY, roof: [186, 187, 190], bands: [[0.95, 1.15, GE_RED], [1.5, 2.4, GLASS], [2.95, 3.2, GE_RED]] };
-const KISS: Livery = { body: WHITE, roof: [150, 153, 158], bands: [[0.75, 1.5, GLASS], [1.95, 2.45, GE_RED], [2.75, 3.5, GLASS]] };
-const E4E10: Livery = { body: [126, 40, 50], roof: [132, 128, 128], bands: [[0.3, 1.4, [118, 122, 134]], [2.4, 3.1, GLASS]] };
-const GR_COACH: Livery = { body: WHITE, roof: [168, 170, 174], bands: [[0.5, 1.1, GE_RED], [1.55, 2.4, GLASS]] };
-const FUNICULAR: Livery = { body: GE_RED, roof: [60, 62, 68], bands: [[0.5, 2.7, BLACK]] };
-
-/** Tbilisi's stock: kind 0 metro, 6 funicular cars, mainline trains (801–804 to Batumi: KISS) */
-function tbilisiConsist(line: Line, add: (n: number, c: Omit<Car, "gap">, gap: number) => void) {
-  if (line.k === 0) add(4, { len: 19, wid: 2.7, hei: 3.65, liv: M81717 }, 0.6);
-  else if (line.k === 6) add(1, { len: 11, wid: 2.4, hei: 3.2, liv: FUNICULAR, tilt: true }, 0);
-  else if (/^80\d$/.test(line.ref)) add(4, { len: 25, wid: 2.9, hei: 4.6, liv: KISS }, 0.6);
-  else {
-    add(1, { len: 19, wid: 2.95, hei: 4.2, liv: E4E10 }, 1);
-    add(5, { len: 24.5, wid: 2.9, hei: 4, liv: GR_COACH }, 0.8);
-  }
-}
-
-/** Zagreb's stock: kind 4 street trams, 5 funicular cars, mainline trains in HŽPP colours */
-function zetConsist(line: Line, rand: () => number, add: (n: number, c: Omit<Car, "gap">, gap: number) => void) {
-  if (line.k === 4) {
-    if (rand() < 0.7) { // TMK 2200: 32 m in 5 sections (3 on bogies, 2 suspended between them), articulated
-      for (const len of [7.4, 5.4, 6.4, 5.4, 7.4]) add(1, { len, wid: 2.3, hei: 3.4, liv: TMK2200 }, 0.02);
-    } else add(2, { len: 14.6, wid: 2.5, hei: 3.1, liv: T4 }, 0.9); // ČKD T4YU motor car + B4YU trailer
-  } else if (line.k === 5) add(1, { len: 6.5, wid: 2.2, hei: 3, liv: USPINJACA, tilt: true }, 0);
-  else if (line.k === 3) {
-    add(1, { len: 19.5, wid: 2.95, hei: 4.2, liv: HZ_LOCO }, 1);
-    add(5 + Math.floor(rand() * 3), { len: 26.4, wid: 2.85, hei: 3.9, liv: HZ_COACH }, 0.8);
-  } else { // Končar EMU, one or two units
-    const units = rand() < 0.35 ? 2 : 1;
-    for (let u = 0; u < units; u++) { add(3, { len: 18.5, wid: 2.85, hei: 4, liv: HZ_EMU }, 0.5); }
-  }
-}
-
-// Kraków. MPK's navy and silver: the low-floor Pesa Krakowiak (42 m, 4 sections) and Stadler Lajkonik and Bombardier
-// NGT6 (26–33 m), the older pairs of Konstal 105Na; regional EMUs white with a navy skirt, long-distance coaches
-// grey with a navy band (approximations of the liveries, not exact)
-const MPK: RGB = [28, 44, 96], SILVER: RGB = [196, 200, 206], KM: RGB = [236, 236, 234];
-const KRAKOWIAK: Livery = { body: MPK, roof: SILVER, bands: [[0.25, 0.65, [62, 66, 74]], [0.9, 2.45, GLASS], [2.45, 2.75, SILVER]] };
-const NGT6: Livery = { body: MPK, roof: SILVER, bands: [[0.8, 0.95, SILVER], [1.0, 2.4, GLASS]] };
-const N105: Livery = { body: MPK, roof: [184, 186, 190], bands: [[0.9, 1.05, SILVER], [1.1, 2.2, GLASS]] };
-const PL_EMU: Livery = { body: KM, roof: LIGHT, bands: [[0.3, 1.0, MPK], [1.4, 2.35, GLASS]] };
-const PL_LOCO: Livery = { body: [176, 180, 186], roof: [150, 152, 158], bands: [[0.3, 0.8, [60, 62, 68]], [1.0, 1.2, MPK], [2.7, 3.3, GLASS]] };
-const PL_COACH: Livery = { body: [196, 200, 206], roof: [170, 174, 180], bands: [[0.5, 0.95, MPK], [1.55, 2.4, GLASS]] };
-
-/** Kraków's stock: kind 4 MPK street trams, mainline trains as Polish regional EMUs and long-distance coaches */
-function mpkConsist(line: Line, rand: () => number, add: (n: number, c: Omit<Car, "gap">, gap: number) => void) {
-  if (line.k === 4) {
-    const r = rand();
-    if (r < 0.4) for (const len of [11.6, 9.4, 9.4, 11.6]) add(1, { len, wid: 2.4, hei: 3.4, liv: KRAKOWIAK }, 0.02); // Krakowiak
-    else if (r < 0.8) for (const len of [9.6, 7.0, 9.6]) add(1, { len, wid: 2.4, hei: 3.3, liv: NGT6 }, 0.02); // NGT6 / Lajkonik
-    else add(2, { len: 13.5, wid: 2.4, hei: 3.1, liv: N105 }, 0.9); // two Konstal 105Na
-  } else if (line.k === 3) {
-    add(1, { len: 19.5, wid: 2.95, hei: 4.2, liv: PL_LOCO }, 1);
-    add(5 + Math.floor(rand() * 3), { len: 26.4, wid: 2.85, hei: 3.9, liv: PL_COACH }, 0.8);
-  } else { // regional EMU, one or two units
-    const units = rand() < 0.35 ? 2 : 1;
-    for (let u = 0; u < units; u++) add(3, { len: 18.5, wid: 2.85, hei: 4, liv: PL_EMU }, 0.5);
-  }
-}
-
-// Brussels. STIB: the Bombardier Flexity Outlook trams T3000 (32 m, 5 sections) and T4000 (43 m, 7 sections) in silver
-// grey with a dark skirt, the older PCC 7900 (articulated, 28 m) in cream yellow; the metro (lines 1, 2, 5, 6) as CAF
-// M7 sets in silver (mostly in its tunnels). SNCB: white with a blue skirt and a dark window band, as the Desiro AM08
-// (S trains), the AM96 (P and L trains) and the M6/M7 double-deck coaches behind an HLE 18 (IC trains); Eurostar
-// navy, ICE white with its red band (approximations of the liveries, not exact)
-const STIB: RGB = [178, 182, 188], STIB_DARK: RGB = [58, 62, 70], PCC: RGB = [232, 206, 128], SNCB: RGB = [24, 92, 170];
-const T3000: Livery = { body: STIB, roof: [204, 206, 210], bands: [[0.22, 0.62, STIB_DARK], [0.9, 2.45, GLASS], [2.45, 2.7, WHITE]] };
-const PCC7900: Livery = { body: PCC, roof: [200, 196, 184], bands: [[0.25, 0.7, [120, 112, 96]], [1.1, 2.2, GLASS]] };
-const STIB_M7: Livery = { body: STIB, roof: [196, 198, 204], bands: [[0.3, 0.8, STIB_DARK], [1.05, 2.3, GLASS]] };
-const SNCB_EMU: Livery = { body: WHITE, roof: LIGHT, bands: [[0.3, 1.0, SNCB], [1.4, 2.35, GLASS]] };
-const SNCB_DD: Livery = { body: WHITE, roof: [196, 198, 202], bands: [[0.3, 0.75, SNCB], [1.05, 1.85, GLASS], [2.75, 3.55, GLASS]] };
-const HLE18: Livery = { body: WHITE, roof: [150, 152, 158], bands: [[0.3, 1.0, SNCB], [1.0, 1.15, [244, 200, 16]], [2.7, 3.3, GLASS]] };
-const EUROSTAR: Livery = { body: [28, 38, 82], roof: [176, 180, 188], bands: [[0.9, 1.1, [244, 200, 16]], [1.55, 2.35, GLASS]] };
-
-/** Brussels' stock: kind 4 STIB trams, 0 the STIB metro, mainline trains in SNCB colours, Eurostar and ICE */
-function stibConsist(line: Line, rand: () => number, add: (n: number, c: Omit<Car, "gap">, gap: number) => void) {
-  if (line.k === 4) {
-    const r = rand();
-    if (r < 0.45) for (const len of [7.6, 5.6, 6.0, 5.6, 7.6]) add(1, { len, wid: 2.3, hei: 3.4, liv: T3000 }, 0.02); // T3000
-    else if (r < 0.8) for (const len of [7.6, 5.6, 6.0, 5.6, 6.0, 5.6, 7.6]) add(1, { len, wid: 2.3, hei: 3.4, liv: T3000 }, 0.02); // T4000
-    else add(2, { len: 13.8, wid: 2.2, hei: 3.2, liv: PCC7900 }, 0.02); // PCC 7900, articulated
-  } else if (line.k === 0) add(6, { len: 17.5, wid: 2.7, hei: 3.6, liv: STIB_M7 }, 0.5); // M7, 6 cars
-  else if (/^ICE/i.test(line.ref)) add(8, { len: 25.5, wid: 2.95, hei: 3.85, liv: ICE }, 0.8);
-  // Eurostar (ES, ex-Thalys; the Paris, London and Amsterdam trains carry 9xxx numbers): e320 / PBKA sets
-  else if (/^(ES|EST|THA)\b|^9\d{3}$/i.test(line.ref)) add(8, { len: 24.5, wid: 2.9, hei: 3.9, liv: EUROSTAR }, 0.8);
-  else if (line.k === 3) { // IC: HLE 18 + M6/M7 double-deck coaches
-    add(1, { len: 19.6, wid: 2.95, hei: 4.2, liv: HLE18 }, 1);
-    add(4 + Math.floor(rand() * 3), { len: 26.8, wid: 2.85, hei: 4.6, liv: SNCB_DD }, 0.8);
-  } else { // S trains (AM08 Desiro), P and L trains (AM96): one or two units of 3 cars
-    const units = rand() < 0.4 ? 2 : 1;
-    for (let u = 0; u < units; u++) add(3, { len: 26.4, wid: 2.9, hei: 4, liv: SNCB_EMU }, 0.5);
-  }
-}
-
-function consist(line: Line, rand: () => number, stock: Stock): Car[] {
+export function consist(line: Line, rand: () => number, stock: Stock): Car[] {
   const cars: Car[] = [];
   const add = (n: number, c: Omit<Car, "gap">, gap: number) => { for (let i = 0; i < n; i++) cars.push({ ...c, gap }); };
-  if (stock === "zet") zetConsist(line, rand, add);
-  else if (stock === "mpk") mpkConsist(line, rand, add);
-  else if (stock === "tbilisi") tbilisiConsist(line, add);
-  else if (stock === "stib") stibConsist(line, rand, add);
+  const own = stock ? (STOCK as Record<string, Consist>)[stock] : undefined; // the region's own stock (stock/<id>.ts)
+  if (own) own(line, rand, add);
   else if (line.k === 0) { // DT 8: 2 cars per unit, single or double traction
     const units = rand() < 0.5 ? 2 : 1;
     for (let u = 0; u < units; u++) { add(2, { len: 19.2, wid: 2.65, hei: 3.4, liv: DT8 }, 0.5); cars.at(-1)!.gap = 1.2; }
