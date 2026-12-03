@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { CAMERA, axes, ecefToEnu, llhToEcef, tileCamera, useRegion } from "../src/camera.ts";
 import { REGIONS } from "../src/places.ts";
+import { sourceOf, styledLook } from "../src/sources.ts";
 import { styleOf } from "../src/styles.ts";
 import { drawGround, enableConcrete, enableSites, type Feature } from "./ground.ts";
 import { setSiteBlockers, sitePlan, type Crane } from "./sites.ts";
@@ -20,10 +21,10 @@ const params = new URLSearchParams(location.search);
 const REGION = params.get("region") ?? "israel-center";
 useRegion(REGION); // before any projection below
 /**
- * Styled regions (places.ts `look`) get the finished procedural look (no paint step): LoD2 roofs, hillshade, outlines.
+ * Styled regions (Region `look`) get the finished procedural look (no paint step): LoD2 roofs, hillshade, outlines.
  * Zagreb (sources "zg3d") is drawn the same way, as the input its painter repaints (default preset).
  */
-const STYLED = REGIONS[REGION].look === "styled" || REGIONS[REGION].sources === "zg3d";
+const STYLED = styledLook(REGIONS[REGION]);
 /** Zagreb: its own plaster and tile palette, Austro-Hungarian façades, prefab slabs and the landmark styles 6–10 (shader `ZG`). */
 const ZG = REGIONS[REGION].sources === "zg3d";
 /** A salt-mine level (areas.ts `mine`, src/mine.ts): drawn as a cutaway (page/mine.ts) instead of the town. */
@@ -433,7 +434,7 @@ function deckShadows(ctx: CanvasRenderingContext2D, data?: TileObjects) {
 }
 
 /**
- * Foreground mask (places.ts life.foreground): white where the visible surface stands at least 2.5 m above the
+ * Foreground mask (Region `life.foreground`): white where the visible surface stands at least 2.5 m above the
  * terrain under it (tree crowns, walls and roofs over a car's height), black elsewhere. Drawn twice with the same
  * vertex code, so the second pass meets the first one's depth exactly: `on` 0 everything black with its depth,
  * then `on` 1 all but the ground and the bridge decks (cars drive on those: the decks stay black).
@@ -1065,7 +1066,7 @@ const SPECIES_STR: typeof SPECIES = [
 if (STYLED) SPECIES.splice(0, SPECIES.length, ...SPECIES_STR);
 /** Zagreb: scene.ts names every crown's species (wood, park, street, riverbank… see greenery.ts). */
 // crowns from OSM (Zagreb, OSM-only regions) carry a species index into species.ts
-const NAMED: typeof SPECIES | null = REGIONS[REGION].sources === "zg3d" || REGIONS[REGION].sources === "bxl" || !REGIONS[REGION].sources ? ZG_SPECIES.map(([n, c, xy, z, cone]) => [n, 1, c, xy, z, cone]) : null;
+const NAMED: typeof SPECIES | null = sourceOf(REGIONS[REGION]).osmFill ? ZG_SPECIES.map(([n, c, xy, z, cone]) => [n, 1, c, xy, z, cone]) : null;
 const SPECIES_TOTAL = SPECIES.reduce((t, s) => t + s[1], 0);
 const rand = (x: number, y: number) => Math.abs(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
 /** Mostly one species per ~40 m patch (streets are planted in runs), every 4th tree a random one. */

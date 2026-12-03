@@ -16,6 +16,7 @@
  *   osm-fixes.json  what OSM gets wrong there (osmfix.ts)                                        (optional)
  * and one line in regions/index.ts. Nothing else in the repository names a region.
  */
+import type { SourceId } from "./sources.ts";
 import type { StyleName, StylePreset } from "./styles.ts";
 
 export interface Region {
@@ -68,7 +69,8 @@ export interface Region {
    * the funicular, two cars on one track with a passing loop (kind 6).
    */
   rail?: {
-    stock: "zet" | "mpk" | "tbilisi" | "stib"; tramInterval?: number; interval?: Record<string, number>; night?: string[];
+    /** a module of web/src/scripts/stock/ ("zet", "mpk", "tbilisi", "stib") */
+    stock: string; tramInterval?: number; interval?: Record<string, number>; night?: string[];
     mainline?: { line: string; every: number; single: number };
   };
   /** Squares the pigeon flocks wheel over (web/src/scripts/sky.ts Pigeons), lat/lon; Tel Aviv has its parakeets instead. */
@@ -128,21 +130,11 @@ export interface Region {
    */
   heightBase?: number;
   /**
-   * Where buildings, trees and terrain come from beyond OSM (data only; how they are drawn is `look`):
-   *   "tlv"  Tel Aviv-Yafo municipal GIS (buildings + canopy), Copernicus GLO-30 terrain
-   *   "lgl"  LGL Baden-Württemberg open data: LoD2 buildings, nDOM1 tree crowns, DGM1 terrain
-   *   "zg3d" City of Zagreb ZG3D 2022 LoD2 buildings (zg3d.ts), OSM trees, Copernicus GLO-30 terrain
-   *   "gugik" GUGiK (Poland) open data: LoD2 + LoD1 2024 buildings with their BDOT10k function, the buildings
-   *          they lack from BDOT10k and OSM outlines (roofs fitted to the NMPT: fitroof.ts), tree crowns from
-   *          NMPT − NMT, NMT terrain (gugik.ts; the powiats in `teryt`)
-   *   "bayern" Bayerische Vermessungsverwaltung open data (bayern.ts): LoD2 buildings (the same AdV CityGML as
-   *          LGL's), DGM1 terrain, tree crowns from the Einzelbäume inventory (each tree's position and height)
-   *   "bxl"  Brussels: UrbIS 3D LoD2 buildings (Paradigm, CC0, urbis.ts; OSM fills the ones it lacks), Bruxelles
-   *          Mobilité's street-tree inventory (CC0, bxl.ts) along the regional roads, OSM trees and crowns generated
-   *          from OSM land cover elsewhere, Copernicus GLO-30 terrain
-   *   unset  OSM buildings and trees, Copernicus GLO-30 terrain
+   * Where buildings, trees and terrain come from beyond OSM (data only; how they are drawn is `look`): a source of
+   * pipeline/src/sources/ by its id ("tlv", "lgl", "zg3d", "gugik", "bayern", "bxl"; each file says what it provides).
+   * Unset: OSM buildings and trees, Copernicus GLO-30 terrain.
    */
-  sources?: "tlv" | "lgl" | "zg3d" | "gugik" | "bayern" | "bxl";
+  sources?: SourceId;
   /** sources "gugik": TERYT codes of the powiats (counties) whose buildings the areas need, e.g. ["1219"]. */
   teryt?: string[];
   /**

@@ -1,2 +1,4 @@
 # one line per region: two branches that each add a region merge without a conflict
 regions/index.ts merge=union
+pipeline/src/sources/index.ts merge=union
+web/src/scripts/stock/index.ts merge=union

@@ -29,12 +29,13 @@ import { playLayout } from "./playgrounds.ts";
 import { parkLayout } from "./parking.ts";
 import { courtLayout, fitRect } from "../page/ground.ts";
 import * as lgl from "./lgl.ts";
-import * as bayern from "./bayern.ts";
 import { parseLod2 } from "./lod2.ts";
 import { DERIVED, RAW, readJson } from "./paths.ts";
 import { REGIONS } from "./places.ts";
 import { ROAD, isOneway, roadWidth } from "./roadspec.ts";
 import { styleOf } from "./styles.ts";
+import { sourceOf } from "./sources.ts";
+import { surveyOf, type Survey } from "./survey.ts";
 import { zg3dBases } from "./zg3d.ts";
 import { parcelsFile } from "./alkis.ts";
 import { fieldsFile, type Fields } from "./fiona.ts";
@@ -62,17 +63,18 @@ const area = openArea(name);
 const region = REGIONS[area.region];
 /** A German state survey's open data (LGL Baden-Württemberg, Bayerische Vermessungsverwaltung): DGM1 terrain and LoD2
  *  buildings, the same products on the same grid (UTM32, NHN); `survey` reads them. */
-const SURVEY = region.sources === "lgl" || region.sources === "bayern";
-const survey = region.sources === "bayern" ? bayern : lgl;
+const SOURCE = sourceOf(region);
+const SURVEY = !!SOURCE.survey;
+const survey: Survey = (await surveyOf(region)) ?? lgl;
 const toUtm = lgl.toUtm;
 /** 1 m bare-earth terrain (DGM1, GUGiK NMT): a finer grid, no filtering, rivers at their surveyed level. */
-const DGM = SURVEY || region.sources === "gugik";
-/** Styled look (places.ts `look`): meadows, vineyards, allotments and orchards drawn as their own kinds. */
+const DGM = SOURCE.dgm;
+/** Styled look (Region `look`): meadows, vineyards, allotments and orchards drawn as their own kinds. */
 const STYLED = region.look === "styled";
 /** Preset `streetDetail`: pavements where OSM maps them, separately mapped ones drawn as such, OSM surfaces. */
 const DETAIL = STYLED && styleOf(region.style).streetDetail;
 /** Preset `lawns`: lawns where the orthophoto is green (lawns.ts; GUGiK's orthophoto). */
-const LAWNS = STYLED && styleOf(region.style).lawns && region.sources === "gugik";
+const LAWNS = STYLED && styleOf(region.style).lawns && SOURCE.lawns;
 /** Preset `waterDetail`: watercourses as lines, treatment basins murky, dry (intermittent) reservoirs a grassy
  *  basin (page/ground.ts draws the water's depth). */
 const WATER_DETAIL = STYLED && styleOf(region.style).waterDetail;
@@ -81,14 +83,14 @@ const PITCH_MARKINGS = STYLED && styleOf(region.style).pitchMarkings;
 /** Preset `graves`: cemeteries carry g = their graves (page/ground.ts draws them). */
 const GRAVES = STYLED && styleOf(region.style).graves;
 /** House gardens: hedges and fences on the ALKIS property lines (gardens.ts). */
-const GARDENS = STYLED && styleOf(region.style).gardens && region.sources === "lgl";
+const GARDENS = STYLED && styleOf(region.style).gardens && SOURCE.gardens;
 /** Preset `closedLines`: closed roads and paths (one-way roundabouts, loops) simplified as rings, not collapsed. */
 const CLOSED_LINES = STYLED && styleOf(region.style).closedLines;
 /** preset repaint: rail yards and platforms beside open-air track (page/ground.ts draws them) */
 const REPAINT = STYLED && styleOf(region.style).repaint;
 const CONCRETE = STYLED && styleOf(region.style).concreteYards;
 /** Farm fields by crop from FIONA (preset crops, Baden-Württemberg only) */
-const CROPS = STYLED && styleOf(region.style).crops && region.sources === "lgl";
+const CROPS = STYLED && styleOf(region.style).crops && SOURCE.crops;
 /** direction (rad) the rows of a field run in: the direction most of its boundary runs in (edges within 7° of each
  *  other add up by length). A skewed field's rows follow its long sides, not the long axis of its bounding box. */
 function longSide(r: P2[]): number {

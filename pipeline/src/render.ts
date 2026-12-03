@@ -30,6 +30,7 @@ import { areaTiles, openArea } from "./areas.ts";
 import { CAMERA, camera, enuToPixel, llhToPixel } from "./camera.ts";
 import { CHROME, CHROME_ARGS, DERIVED, PIPELINE, writeAtomic } from "./paths.ts";
 import { REGIONS } from "./places.ts";
+import { sourceOf } from "./sources.ts";
 import { styleOf } from "./styles.ts";
 import type { TileObjects } from "../page/renderer.ts";
 
@@ -58,17 +59,8 @@ const areaName = positionals[0] ?? "rothschild";
 const area = openArea(areaName);
 
 const COPERNICUS = "Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA";
-/** Sources of the render manifest, per region data source (places.ts `sources`). */
-const SOURCE: Record<string, string> = {
-  tlv: "Tel Aviv-Yafo Municipality open data",
-  lgl: "Datenquelle: LGL, www.lgl-bw.de, dl-de/by-2-0 (LoD2, DGM1, nDOM1, ALKIS; verändert) · Datengrundlage: MLR (2025), dl-de/by-2-0 (FIONA; verändert)",
-  zg3d: "Grad Zagreb, ZG3D 2022, data.zagreb.hr (Otvorena dozvola; izmijenjeno)",
-  bayern: "Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, CC BY 4.0 (LoD2, DGM1, Einzelbäume; verändert)",
-  gugik: "Opracowano na podstawie materiałów państwowego zasobu geodezyjnego i kartograficznego (GUGiK: modele 3D budynków LoD1/LoD2, BDOT10k, NMT, NMPT, ortofotomapa)",
-  bxl: "Buildings: UrbIS - 3D Constructions, Paradigm, datastore.brussels (CC0) · Street trees: Bruxelles Mobilité, arbres d'alignement, data.mobility.brussels (CC0)",
-};
-// a region without its own source (OSM only) credits OSM and the terrain
-const SOURCE_CREDIT = SOURCE[REGIONS[area.region].sources ?? ""];
+// the region's data source credits itself (sources/<id>.ts `attribution`); OSM alone credits OSM and the terrain
+const SOURCE_CREDIT = sourceOf(REGIONS[area.region]).attribution;
 export const ATTRIBUTIONS = ["© OpenStreetMap contributors (ODbL)", ...(SOURCE_CREDIT ? [SOURCE_CREDIT] : []), COPERNICUS];
 
 const T = CAMERA.tile;
