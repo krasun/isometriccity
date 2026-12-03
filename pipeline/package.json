@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "fetch": "tsx src/fetch.ts",
     "scene": "tsx src/scene.ts",
+    "unchanged": "tsx src/unchanged.ts",
     "ground": "tsx src/ground.ts",
     "mine": "tsx src/mine.ts",
     "publish": "tsx src/publish.ts",

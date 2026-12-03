@@ -27,7 +27,8 @@ the site is Astro + OpenSeadragon.
    it (presets list what they have on; none inherits from another); a data reader goes behind the region's
    `sources` (`pipeline/src/sources/`). Ask a capability of the source (`sourceOf(region).lod2`), never its name,
    where several sources share a behaviour. Check it on another region's test patch (`rothschild`, `schlossplatz`,
-   `jelacic`, Wieliczka's, `grand-place`) pixel for pixel.
+   `jelacic`, Wieliczka's, `grand-place`) pixel for pixel: `npm run unchanged -- <area…> --render` runs the steps with
+   the code of `HEAD` and with yours on the same raw data, in a scratch folder, and compares every file they write.
 6. **Never delete `data/derived/`** (renders, height passes and, above all, paintings: hours of image
    generation each) or `data/web-state/` (what is published). `data/web/` is only the unpublished cache.
    After painting, `npm run archive -- <region>` (README "Archive"); only the user decides to free local space,
@@ -266,6 +267,8 @@ Before calling a rebuild done, look at tiles, not only at world.json.
 - `TOUR_REGION=<region> npm -w pipeline exec tsx src/tour.ts <city URL>` (with your `TOUR` places) for screenshots; look at them.
 - `npm -w pipeline exec tsx src/traffictest.ts` for jams and overlaps on the new road network.
 - Typecheck: `cd pipeline && ../node_modules/.bin/tsc --noEmit -p .` and the same in `web/`.
+- After a change to shared code: `npm run unchanged -- <a test patch of every `sources` you touched> --render`
+  (`pipeline/src/unchanged.ts`) must say "unchanged" for the regions that should not change.
 
 ## Social clips
 

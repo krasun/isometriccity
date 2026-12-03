@@ -261,6 +261,8 @@ npm run publish -- israel-center       # upload the cache to R2 (asks first), th
 npm run dev                            # Astro + OpenSeadragon viewer
 pipeline/watch-export.sh &             # re-export every 20 min while painting (preview in dev; publish when happy)
 
+npm run unchanged -- rothschild schlossplatz --render   # after a change to shared code: the same bytes and pixels as HEAD? (unchanged.ts)
+
 # tests and clips (against a running site; the URL argument can be left out when SITE_URL is set in .env)
 npm -w pipeline exec tsx src/uitest.ts http://localhost:<port>/   # wheel/drag/keys, errors, screenshots
 npm -w pipeline exec tsx src/perf.ts   http://localhost:<port>/   # bytes & time per zoom step
