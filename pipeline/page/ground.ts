@@ -731,8 +731,9 @@ export function drawGround(
       }
       ctx.lineCap = "butt";
       // rails at 0.25 m/px: a ~2 px bright top on a dark body showing ~1 px each side (like the ink round houses)
-      for (const f of rl) for (const s of [-0.75, 0.75]) stroke(offset(f.l!, s), modern ? 0.7 : 0.95, "#26272b");
-      for (const f of rl) for (const s of [-0.75, 0.75]) stroke(offset(f.l!, s), modern ? 0.3 : 0.45, modern ? "#cfd2d6" : "#ffffff");
+      const gauge = modern ? 0.75 : 0.85;
+      for (const f of rl) for (const s of [-gauge, gauge]) stroke(offset(f.l!, s), modern ? 0.7 : 0.95, "#26272b");
+      for (const f of rl) for (const s of [-gauge, gauge]) stroke(offset(f.l!, s), modern ? 0.3 : 0.45, modern ? "#cfd2d6" : "#ffffff");
       ctx.lineCap = "round";
     } else for (const f of rl) {
       if (layer > 0 && detailBridges) stroke(f.l!, 5, CORNICE);
