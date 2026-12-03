@@ -333,7 +333,7 @@ function buildGround(tx: number, ty: number, data?: TileObjects) {
   const shadows = { b: [...(data?.b ?? []), ...(data?.m ?? []).filter((m) => !m[9] || m[9] < 2).map((m) => [m[4], m[5], m[0], null] as [P2[], number, number, null])], t: data?.t ?? [], s: data?.s ?? [] };
   const ctx = cv.getContext("2d")!;
   // regions with cast shadows (post pass) skip the short contact shadows, which would point the same way
-  drawGround(ctx, bridges.length ? visible.filter((f) => !bridges.includes(f)) : visible, [x0, y0, x1, y1], GROUND_MPT, SHADOWS ? { b: [], t: [] } : shadows, ground, STYLED ? SHADOW : undefined, STYLED && STYLE.lawns, false, STYLED && STYLE.waterDetail, STYLED && STYLE.repaint, STYLED && STYLE.pathInk, STYLED ? STYLE.treeShadow : null, STYLED && STYLE.landCover);
+  drawGround(ctx, bridges.length ? visible.filter((f) => !bridges.includes(f)) : visible, [x0, y0, x1, y1], GROUND_MPT, SHADOWS ? { b: [], t: [] } : shadows, ground, STYLED ? SHADOW : undefined, STYLED && STYLE.lawns, false, STYLED && STYLE.waterDetail, STYLED && STYLE.repaint, STYLED && STYLE.pathInk, STYLED ? STYLE.treeShadow : null, STYLED && STYLE.landCover, STYLED && (STYLE.repaint || !!STYLE.railLook));
   buildDecks(ctx, bridges, [x0, y0, x1, y1], w, h, visible.filter((f) => !f.b && f.l && (f.k === "rail" || ["highway", "street", "lane", "dirtroad"].includes(f.k))));
   if (STYLED) deckShadows(ctx, data);
   if (REAL) drawWaterMask(visible, [x0, y0, x1, y1]);
@@ -441,7 +441,7 @@ function buildDecks(ctx: CanvasRenderingContext2D, osmBridges: Feature[], [x0, y
   const cv = deckTexture.image as HTMLCanvasElement;
   if (w !== cv.width || h !== cv.height) deckTexture.dispose();
   cv.width = w; cv.height = h;
-  drawGround(cv.getContext("2d")!, bridges, [x0, y0, x1, y1], GROUND_MPT, { b: [], t: [] }, ground, SHADOW, false, BRIDGE_DETAIL, false, STYLED && STYLE.repaint);
+  drawGround(cv.getContext("2d")!, bridges, [x0, y0, x1, y1], GROUND_MPT, { b: [], t: [] }, ground, SHADOW, false, BRIDGE_DETAIL, false, STYLED && STYLE.repaint, false, null, false, STYLED && (STYLE.repaint || !!STYLE.railLook));
   deckTexture.needsUpdate = true;
   // what a pier must not stand on: the roads and rails under the decks
   const onWay = (x: number, y: number) => under.some((f) => {

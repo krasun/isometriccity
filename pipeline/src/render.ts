@@ -62,7 +62,7 @@ const area = openArea(areaName);
 const REAL_VIEW = REGIONS[area.region].look === "styled" ? styleOf(REGIONS[area.region].style).realView : null;
 if (args.real && !REAL_VIEW) throw new Error(`${areaName}: its region's preset has no realView`);
 /** Where the colour tiles go: render/, or render-real/ for the realistic view (same heights: not written again). */
-const RENDER_DIR = args.real ? "render-real" : "render";
+const RENDER_DIR = `${args.real ? "render-real" : "render"}${(REGIONS[area.region].detail ?? 1) > 1 ? "-2x" : ""}`;
 
 const COPERNICUS = "Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA";
 // the region's data source credits itself (sources/<id>.ts `attribution`); OSM alone credits OSM and the terrain
@@ -70,6 +70,7 @@ const SOURCE_CREDIT = sourceOf(REGIONS[area.region]).attribution;
 export const ATTRIBUTIONS = ["© OpenStreetMap contributors (ODbL)", ...(SOURCE_CREDIT ? [SOURCE_CREDIT] : []), COPERNICUS];
 
 const T = CAMERA.tile;
+const DETAIL = REGIONS[area.region].detail ?? 1;
 
 
 
@@ -106,7 +107,7 @@ async function openPage(browser: Awaited<ReturnType<typeof chromium.launch>>, di
   });
   page.on("console", (m) => { if (m.type() === "warning") console.warn(`  page: ${m.text()}`); });
   page.on("pageerror", (e) => console.error("  [page]", e.message));
-  await page.goto(`http://iso.local/?region=${area.region}&ss=${args.ss}&markers=${encodeURIComponent(args.markers!)}${area.mine ? `&mine=${area.mine}` : ""}${args.tex ? "&tex=1" : ""}${args.real ? "&real=1" : ""}${args.profile ? "&profile=1" : ""}`);
+  await page.goto(`http://iso.local/?region=${area.region}&ss=${Number(args.ss) * DETAIL}&markers=${encodeURIComponent(args.markers!)}${area.mine ? `&mine=${area.mine}` : ""}${args.tex ? "&tex=1" : ""}${args.real ? "&real=1" : ""}${args.profile ? "&profile=1" : ""}`);
   await page.waitForFunction(() => window.ready === true, null, { timeout: 30_000 });
   return page;
 }
@@ -152,12 +153,12 @@ async function renderOne(page: Page, tx: number, ty: number, outDir: string) {
     [tx, ty, objects && JSON.stringify(objects), casters && JSON.stringify(casters)] as const);
   const t2 = Date.now();
   const color = Buffer.from(r.color.split(",")[1], "base64");
-  await writeAtomic(sharp(color).resize(T, T, { kernel: "lanczos3" }).png({ compressionLevel: 6 }), join(outDir, RENDER_DIR, `${tx}_${ty}.png`));
+  await writeAtomic(sharp(color).resize(T * DETAIL, T * DETAIL, { kernel: "lanczos3" }).png({ compressionLevel: 6 }), join(outDir, RENDER_DIR, `${tx}_${ty}.png`));
   if (args.real) { console.log(`  ${tx}_${ty}: ${((Date.now() - t0) / 1000).toFixed(1)}s`); return; }
   // GL rows are bottom-up; flip so row 0 is the top of the tile.
   await writeAtomic(sharp(Buffer.from(r.height, "base64"), { raw: { width: 256, height: 256, channels: 4 } }).flip().png(), join(outDir, "height", `${tx}_${ty}.png`));
   // the foreground mask (life.foreground), at the colour's size: one channel, its edges smoothed by the resize
-  if (r.fg) await writeAtomic(sharp(Buffer.from(r.fg.split(",")[1], "base64")).extractChannel(0).resize(T, T, { kernel: "lanczos3" }).png({ compressionLevel: 6 }), join(outDir, "fg", `${tx}_${ty}.png`));
+  if (r.fg) await writeAtomic(sharp(Buffer.from(r.fg.split(",")[1], "base64")).extractChannel(0).resize(T * DETAIL, T * DETAIL, { kernel: "lanczos3" }).png({ compressionLevel: 6 }), join(outDir, "fg", `${tx}_${ty}.png`));
   console.log(`  ${tx}_${ty}: ${((Date.now() - t0) / 1000).toFixed(1)}s${args.profile ? ` ${JSON.stringify({ load: t1 - t0, page: t2 - t1, write: Date.now() - t2, ...r.ms })}` : ""}`);
 }
 

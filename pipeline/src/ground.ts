@@ -96,7 +96,7 @@ const GARDENS = STYLED && styleOf(region.style).gardens && SOURCE.gardens;
 /** Preset `closedLines`: closed roads and paths (one-way roundabouts, loops) simplified as rings, not collapsed. */
 const CLOSED_LINES = STYLED && styleOf(region.style).closedLines;
 /** preset repaint: rail yards and platforms beside open-air track (page/ground.ts draws them) */
-const REPAINT = STYLED && styleOf(region.style).repaint;
+const REPAINT = STYLED && (styleOf(region.style).repaint || !!styleOf(region.style).railLook);
 const CONCRETE = STYLED && styleOf(region.style).concreteYards;
 /** Farm fields by crop from FIONA (preset crops, Baden-Württemberg only) */
 const CROPS = STYLED && styleOf(region.style).crops && SOURCE.crops;

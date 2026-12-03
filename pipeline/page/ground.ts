@@ -190,6 +190,7 @@ export function drawGround(
   pathInk = false, // preset pathInk: paths outlined in ink with an inner shadow, like the kerbs
   treeShadow: { alpha: number; blur: number } | null = null, // preset treeShadow: strong tree shadows over paths and streets
   cover = false, // preset landCover: vegetation speckle, field ditches, embankment hachures
+  railLook = styled, // preset railLook: gravel beds, bold rails, rail yards and platforms
 ) {
   const CORNICE = "#cbc6bd";
   const SHADOW_DIR = shadowDir;
@@ -283,7 +284,7 @@ export function drawGround(
     if (!streams && (k === "water" || k === "wastewater" || k === "pool")) drawStreams();
     path(f.r!); ctx.fillStyle = k === "playpad" ? PADS[f.v ?? 0] : water && k === "water" ? "#3786b5" : (k === "farm" || k === "meadow") && f.v !== undefined ? FIELD[f.v] ?? FILL_[k] : k === "cemetery" && f.g ? GRAVE_LAWN : k === "parking" && styled && pathInk ? "#a3a29f" : FILL_[k]; // pathInk: lots as mid-grey asphalt, so the stall lines read
     if (k === "cemetery" && cover) ctx.fillStyle = "#c9c6bd"; // marble and gravel paths, not lawn
-    if ((k === "railyard" || k === "railbed") && styled) ctx.fillStyle = yardGravel ??= gravelPattern(mpt, "#c2bcb0", "#aaa499", "#d4cfc4"); // lighter than the beds
+    if ((k === "railyard" || k === "railbed") && railLook) ctx.fillStyle = yardGravel ??= gravelPattern(mpt, "#c2bcb0", "#aaa499", "#d4cfc4"); // lighter than the beds
     if (soft && SOFT.has(k) && !(k === "meadow" && f.v !== undefined)) ctx.fillStyle = soft; // not the old field shades
     ctx.fill("evenodd");
     if (soft && SOFT_GRAIN.has(k)) { ctx.globalAlpha = 0.35; ctx.fillStyle = soft; ctx.fill("evenodd"); ctx.globalAlpha = 1; }
@@ -707,7 +708,7 @@ export function drawGround(
     // 6. rail of this layer: ballast, sleepers, two rails (a road bridge above covers it)
     ctx.lineCap = "round";
     const rl = rails.filter((f) => (f.y ?? 0) === layer);
-    if (styled) {
+    if (railLook) {
       // styled (learned from AI repaints): each pass over all tracks of the layer, so parallel tracks share one
       // gravel bed with a dark edge only outside, and crossings stay clean; few, bold sleepers; rails as a dark
       // line under a white top, which reads zoomed in and out
@@ -743,7 +744,7 @@ export function drawGround(
     }
     ctx.setLineDash([]);
     // 6b. platforms beside open-air track (ground.ts): light concrete, a white safety line 0.6 m in, dark edge
-    if (layer === 0 && styled) for (const f of of("platform")) {
+    if (layer === 0 && railLook) for (const f of of("platform")) {
       const PLAT = "#dcd6ca", LINE = "#fbf9f3", EDGE = styled ? INK : "#7d7a74";
       if (f.r) {
         const path = () => { ctx.beginPath(); for (const q of f.r!) q.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); };

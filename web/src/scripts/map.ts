@@ -22,6 +22,7 @@ declare const __TILES_ORIGIN__: string; // TILES_ORIGIN from .env, injected by a
 interface World {
   tile_size: number;
   native_zoom: number;
+  detail?: number;
   min_zoom: number;
   bounds: [[number, number], [number, number]]; // [[y0, x0], [y1, x1]] global art px
   origin: [number, number];                     // global px of image (0, 0)
@@ -67,17 +68,18 @@ const [borders, mapIndex] = await Promise.all([json<Border[]>(files.borders ?? "
 let labels: Array<[string, string, number, number]> = [];
 if (files.labels) json<typeof labels>(files.labels).then((l) => (labels = l));
 const [ox, oy] = world.origin;
-const TS = world.tile_size, NZ = world.native_zoom;
+const TS = world.tile_size, NZ = world.native_zoom, DETAIL = world.detail ?? 1;
 
 /** Sparse pyramid in global tile indices, exposed to OpenSeadragon with a non-negative origin. */
 function tileSource(layer: string, have: Index) {
   const global = (level: number, x: number, y: number) => {
-    const span = TS * 2 ** (NZ - level);
+    const span = (TS / DETAIL) * 2 ** (NZ - level);
     return [x + Math.round(ox / span), y + Math.round(oy / span)];
   };
   return {
     width: world.size[0], height: world.size[1], tileSize: TS, tileOverlap: 0,
     minLevel: world.min_zoom, maxLevel: NZ,
+    getLevelScale: (level: number) => DETAIL * 2 ** (level - NZ),
     getTileUrl: (level: number, x: number, y: number) => {
       const [tx, ty] = global(level, x, y);
       return `${BASE}/tiles/${layer}/${level}/${tx}/${ty}.${EXT}?v=${have[level]?.[`${tx}_${ty}`]}`; // immutable URL per content
@@ -185,7 +187,7 @@ let carriages: Carriages | null = null;
 /** what stands higher than a car, drawn back over the vehicles (export.ts "fg"; AVIF only) */
 let foreground: Foreground | null = null;
 if (modern && files["tiles-fg"]) json<FgIndex>(files["tiles-fg"]).then((index) => {
-  foreground = new Foreground(index, (z, x, y, v) => `${BASE}/tiles/fg/${z}/${x}/${y}.${EXT}?v=${v}`, TS, NZ, world.min_zoom);
+  foreground = new Foreground(index, (z, x, y, v) => `${BASE}/tiles/fg/${z}/${x}/${y}.${EXT}?v=${v}`, TS, NZ, world.min_zoom, DETAIL);
 });
 // a salt mine's levels under the town (Wieliczka; mine.ts): a lift panel, each level its own layer
 let mine: Mine | null = null;
@@ -271,7 +273,7 @@ function setEdgeClouds(on: boolean, remember: boolean) {
       const [x, y] = key.split("_").map(Number);
       return { x, y, url: `${BASE}/tiles/map/${L}/${x}/${y}.${EXT}?v=${v}` };
     });
-    edgeClouds = await E.create(tiles, TS * 2 ** (NZ - L), world.enu2px);
+    edgeClouds = await E.create(tiles, (TS / DETAIL) * 2 ** (NZ - L), world.enu2px);
     return SKY;
   });
   edgeCloudsLoading.then((sky) => { if (edgeCloudsOn) mapEl.style.background = sky; }, (err) => {

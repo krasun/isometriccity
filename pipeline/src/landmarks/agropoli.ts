@@ -153,12 +153,17 @@ export const SPOTS = {
     { kind: "park", ring: [[40.34832, 14.99712], [40.34831, 14.99709], [40.34832, 14.99706], [40.34833, 14.99704], [40.34836, 14.99703], [40.34838, 14.99704], [40.34839, 14.99708], [40.34839, 14.99711], [40.34837, 14.99713], [40.34835, 14.99713]] },
     { kind: "park", ring: [[40.34964, 14.99674], [40.34969, 14.99699], [40.34933, 14.99704], [40.34914, 14.99715], [40.34899, 14.99695], [40.34909, 14.99673], [40.34924, 14.99672], [40.34926, 14.99658], [40.34922, 14.99635], [40.34928, 14.99627], [40.34949, 14.99656]] },
   ] as Array<{ kind: string; ring: Array<[number, number]> }>,
-  /** football pitches the map lacks (outline [lat, lon], four corners): the school's synthetic one, two in the hills, traced from the old render */
+  /** football pitches the map lacks (outline [lat, lon], four corners): the school's synthetic one, the Landolfi school's courtyard, two in the hills, traced from the old render */
   pitches: [
     [[40.35031, 14.99407], [40.35025, 14.99443], [40.35008, 14.99441], [40.35006, 14.99399]],
+    [[40.3493, 14.99142], [40.34923, 14.99129], [40.3491, 14.9914], [40.34917, 14.99153]],
     [[40.33603, 14.98073], [40.33598, 14.98101], [40.33560, 14.98092], [40.33564, 14.98062]],
     [[40.33544, 14.98073], [40.33530, 14.98081], [40.33514, 14.98045], [40.33529, 14.98035]],
   ] as Array<Array<[number, number]>>,
+  /** school blocks built round a courtyard the footprint fills (centre [lat, lon], half sides along and across the longest edge m, roof colour) */
+  courtyards: [
+    { at: [40.3492, 14.99141], half: [10, 8.5], roof: [0.3, 0.36, 0.47] },
+  ] as Array<{ at: [number, number]; half: [number, number]; roof: number[] }>,
   /** rocks and breakwater stubs of the bay north of the harbour (outline [lat, lon]), traced from the old render */
   rocks: [
     [[40.35593, 14.99352], [40.35575, 14.99339], [40.35564, 14.99345], [40.35581, 14.99386], [40.35589, 14.99400], [40.35599, 14.99386], [40.35598, 14.99370]],

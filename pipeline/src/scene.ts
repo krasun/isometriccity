@@ -1606,6 +1606,7 @@ function convexHull(pts: P2[]): P2[] {
   for (const q of [...p].reverse()) { while (upper.length >= 2 && turn(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop(); upper.push(q); }
   return [...lower.slice(0, -1), ...upper.slice(0, -1)];
 }
+const placedModels = new Set<Mesh>();
 for (const pl of PLACED) {
   const [la, lo] = pl.at;
   if (la < bbox[0] - 0.002 || la > bbox[2] + 0.002 || lo < bbox[1] - 0.002 || lo > bbox[3] + 0.002) continue;
@@ -1629,9 +1630,41 @@ for (const pl of PLACED) {
     for (let i = meshes.length - 1; i >= 0; i--) if ((meshes[i] as Mesh).footprint?.length && near(meshes[i] as Mesh)) meshes.splice(i, 1);
     note += `, ${n - meshes.length} footprint(s) replaced`;
   }
-  pushAll(meshes, pl.model(c, base, ground).map(fromPiece));
+  const made = pl.model(c, base, ground).map(fromPiece);
+  pushAll(meshes, made);
+  for (const m of made) placedModels.add(m);
   dropCrowns((p) => Math.hypot(p[0] - c[0], p[1] - c[1]) < pl.clear);
   console.log(`  landmark ${pl.name}: ${note}`);
+}
+/** A block round a courtyard: the footprint's flat roof and walls with the courtyard's walls inside, the roof between. */
+function hollowOut(m: Mesh, hole: P2[], roof: number[] | null) {
+  const top = m.base + m.height, wall: number[] = [], rings: P2[][] = [m.footprint, hole];
+  for (const r of rings) {
+    let along = 0;
+    for (let i = 0; i < r.length; i++) {
+      const a = r[i], b = r[(i + 1) % r.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const v = (p: P2, s: number, z: number) => wall.push(p[0], p[1], m.base + z, s, z);
+      v(a, along, 0); v(b, along + L, 0); v(b, along + L, m.height);
+      v(a, along, 0); v(b, along + L, m.height); v(a, along, m.height);
+      along += L;
+    }
+  }
+  const tris = triangulate(rings.map((r) => r.map(([x, y]): V3 => [x, y, top])));
+  m.roof = (tris ?? []).flat(2);
+  m.wall = wall;
+  if (roof) m.look = { ...m.look, roof, wall: m.look?.wall ?? null, style: m.look?.style ?? null };
+}
+for (const c of TOWN_SPOTS[area.region]?.courtyards ?? []) {
+  const [cx, cy] = toEnu(c.at[1], c.at[0]), host = (meshes as Mesh[]).filter((m) => m.footprint?.length && inside([cx, cy], m.footprint))
+    .sort((a, b) => Math.abs(area2(b.footprint)) - Math.abs(area2(a.footprint)))[0];
+  if (!host) continue;
+  let long = 0, angle = 0;
+  host.footprint.forEach((p, i) => { const q = host.footprint[(i + 1) % host.footprint.length], d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d > long) { long = d; angle = Math.atan2(q[1] - p[1], q[0] - p[0]); } });
+  const u: P2 = [Math.cos(angle), Math.sin(angle)], v: P2 = [-u[1], u[0]], [hu, hv] = c.half;
+  const hole = ([[hu, hv], [-hu, hv], [-hu, -hv], [hu, -hv]] as P2[]).map(([f, s]): P2 => [cx + u[0] * f + v[0] * s, cy + u[1] * f + v[1] * s]);
+  if (Math.sign(area2(hole)) === Math.sign(area2(host.footprint))) hole.reverse();
+  hollowOut(host, hole, c.roof);
+  console.log(`  courtyard at ${c.at}: ${host.footprint.length}-point block hollowed`);
 }
 // preset townProps (townprops.ts): boats, lido umbrellas, scogliere, park benches and flowerbeds, market
 // stalls, grandstands, shop fronts, civic signs and flags; the region's spots: quays, the market, playgrounds,
@@ -1652,7 +1685,7 @@ if (STYLED && styleOf(region.style).townProps && existsSync(join(raw, "osm-town.
   // piers, pontoons and quays are mapped as cadastre buildings too: they are flat concrete strips, so no walls
   const wet = overWater(feats);
   const onWater = (m: Mesh) => wet(centre(m.footprint)) || m.footprint.filter(wet).length * 2 >= m.footprint.length;
-  for (let i = meshes.length - 1; i >= 0; i--) { const m = meshes[i] as Mesh; if (m.footprint?.length && onWater(m)) meshes.splice(i, 1); }
+  for (let i = meshes.length - 1; i >= 0; i--) { const m = meshes[i] as Mesh; if (m.footprint?.length && !placedModels.has(m) && onWater(m)) meshes.splice(i, 1); }
   const fps = new Map<string, P2[][]>(), buildings: P2[][] = [];
   for (const m of meshes as Mesh[]) {
     if (!m.footprint?.length || (m as { look?: { bare?: number } }).look?.bare === 3) continue;
