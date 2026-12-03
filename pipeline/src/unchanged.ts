@@ -23,6 +23,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statS
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { parseArgs } from "node:util";
+import sharp from "sharp";
 import { AREAS } from "./areas.ts";
 import { RAW, ROOT } from "./paths.ts";
 
@@ -85,6 +86,16 @@ function hashes(dir: string): Map<string, string> {
 }
 const size = (dir: string) => [...hashes(dir).keys()].reduce((s, f) => s + statSync(join(dir, f)).size, 0);
 
+/** Run-to-run noise of the renderer: how far a value may be off, on what share of a tile's values. */
+const NOISE = { by: 1, share: 0.0005 };
+async function noise(fa: string, fb: string): Promise<boolean> {
+  const [x, y] = await Promise.all([fa, fb].map((f) => sharp(f).raw().toBuffer({ resolveWithObject: true })));
+  if (x.info.width !== y.info.width || x.info.height !== y.info.height || x.info.channels !== y.info.channels) return false;
+  let n = 0;
+  for (let i = 0; i < x.data.length; i++) { const d = Math.abs(x.data[i] - y.data[i]); if (d > NOISE.by) return false; if (d) n++; }
+  return n <= x.data.length * NOISE.share;
+}
+
 let differ = 0;
 console.log(`  ${sha} (${args.ref}) against the working tree: ${STEPS.join(", ")}`);
 for (const area of areas) {
@@ -97,11 +108,16 @@ for (const area of areas) {
     if (!compared) { for (const d of OUT[step]) cpSync(join(OLD, "derived", area, d), join(NEW, "derived", area, d), { recursive: true, preserveTimestamps: true }); continue; }
     if (!run(ROOT, NEW, step, area)) { differ++; break; }
     for (const d of OUT[step]) {
-      const a = hashes(join(OLD, "derived", area, d)), b = hashes(join(NEW, "derived", area, d));
-      const bad = [...new Set([...a.keys(), ...b.keys()])].filter((f) => a.get(f) !== b.get(f)).sort();
+      const da = join(OLD, "derived", area, d), db = join(NEW, "derived", area, d), a = hashes(da), b = hashes(db);
+      let bad = [...new Set([...a.keys(), ...b.keys()])].filter((f) => a.get(f) !== b.get(f)).sort();
+      // tiles: the GPU does not round every pixel the same way twice. A tile whose values differ by NOISE.by at most,
+      // on NOISE.share of them at most, is what two runs of the same code give (the same code rendered twice: 2 of 308 Tbilisi tiles, ≤ 120 of 4.2 M values, 1/255)
+      const noisy: string[] = [];
+      if (step === "render") for (const f of bad) if (a.has(f) && b.has(f) && await noise(join(da, f), join(db, f))) noisy.push(f);
+      bad = bad.filter((f) => !noisy.includes(f));
       if (bad.length) differ++;
       console.log(bad.length ? `    ${d}: ${bad.length} of ${a.size} files DIFFER (${bad.slice(0, 4).join(", ")}${bad.length > 4 ? ", …" : ""})`
-        : `    ${d}: identical (${a.size} files, ${(size(join(NEW, "derived", area, d)) / 1e6).toFixed(1)} MB)`);
+        : `    ${d}: identical (${a.size} files, ${(size(db) / 1e6).toFixed(1)} MB)${noisy.length ? `; ${noisy.length} of them but for render noise (≤ ${NOISE.by}/255 on ≤ ${NOISE.share * 100}% of a tile's values: ${noisy.slice(0, 3).join(", ")}${noisy.length > 3 ? ", …" : ""})` : ""}`);
     }
   }
 }
