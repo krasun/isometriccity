@@ -4,7 +4,7 @@ import Page from "../../components/Page.astro";
 import { AUTHORS } from "../../authors.ts";
 const people = Object.entries(AUTHORS).sort(([, a], [, b]) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
 ---
-<Page wide image="/og/pages/authors.jpg" imageAlt="The authors of the isometric city maps" title="Authors · IsometricCity.com" description="The people who built the isometric city maps: Tel Aviv-Yafo, Stuttgart, Zagreb, Wieliczka, Kraków, Munich and Bratislava.">
+<Page wide image="/og/pages/authors.jpg" imageAlt="The authors of the isometric city maps" title="Authors · IsometricCity.com" description="The people who built the isometric city maps: Tel Aviv-Yafo, Stuttgart, Zagreb, Wieliczka, Kraków, Munich, Brussels and Bratislava.">
 	<h1>Authors</h1>
 	<p class="lede">Each city is built by someone who knows it. Want to add yours? <a href="/blog/isometric-city-generator">Here is how.</a></p>
 	<ul class="people">

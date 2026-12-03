@@ -88,13 +88,20 @@ const overlaps = (a: BBox, b: BBox) => a[0] <= b[2] && a[2] >= b[0] && a[1] <= b
 
 /** The MultiPatch record at byte `o`: polygons (outer ring + holes) and loose triangles, as [lon, lat, h] points. */
 function record(shp: Buffer, o: number, tm = false): { id: number; polys: V3[][][]; next: number } {
+  return multipatchRecord(shp, o, tm ? htrs : null);
+}
+/**
+ * A MultiPatch record (shape type 31) at byte `o` of a .shp; `toLonLat` turns projected x, y into lon, lat (null: the
+ * file is in lon/lat already). Shared with urbis.ts (Brussels' UrbIS 3D is the same format).
+ */
+export function multipatchRecord(shp: Buffer, o: number, toLonLat: ((x: number, y: number) => [number, number]) | null): { id: number; polys: V3[][][]; next: number } {
   const id = shp.readInt32BE(o), len = shp.readInt32BE(o + 4) * 2, b = o + 8, next = b + len;
   if (shp.readInt32LE(b) !== 31) return { id, polys: [], next };
   const nParts = shp.readInt32LE(b + 36), nPts = shp.readInt32LE(b + 40);
   const parts = b + 44, types = parts + 4 * nParts, xy = types + 4 * nParts, zs = xy + 16 * nPts + 16;
   const pt = (i: number): V3 => {
     const x = shp.readDoubleLE(xy + 16 * i), y = shp.readDoubleLE(xy + 16 * i + 8), z = shp.readDoubleLE(zs + 8 * i);
-    return tm ? [...htrs(x, y), z] : [x, y, z];
+    return toLonLat ? [...toLonLat(x, y), z] : [x, y, z];
   };
   const polys: V3[][][] = [];
   for (let p = 0; p < nParts; p++) {
@@ -232,6 +239,9 @@ export function zg3dBuildings(bbox: BBox, geoid: number, index: Record<string, B
   }
   return out;
 }
+
+/** A MultiPatch solid ([lon, lat, h above sea level] faces) as a LoD2 mesh in ENU; shared with urbis.ts. */
+export const zg3dBuilding = (id: string, polys: V3[][][], center: [number, number], geoid: number) => building(id, polys, center, geoid);
 
 function building(id: string, polys: V3[][][], center: [number, number], geoid: number): Lod2Building | null {
   const enu = (p: V3): V3 => ecefToEnu(llhToEcef(p[1], p[0], p[2] + geoid));

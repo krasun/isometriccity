@@ -9,6 +9,7 @@
  * data/raw/<area>/osm.json               OSM buildings + trees (outside Tel Aviv-Yafo coverage; none where LoD2
  *                                        has the buildings), roof/facade looks + landmarks (styled regions)
  * data/raw/<area>/osm_parts.json         OSM building:parts (Tel Aviv-Yafo: towers on podiums)
+ * data/raw/<area>/osm-building-parts.json OSM building:parts (preset osmParts)
  * data/raw/<area>/osm-buildings.json     every OSM building (sources "gugik": the ones the 3D models and BDOT10k lack;
  *                                        "campania": named landmarks, and the ones the cadastre lacks)
  * data/raw/<area>/catasto.json           Agenzia delle Entrate cadastre footprints (sources "campania"; campania.ts)
@@ -38,75 +39,33 @@
  * data/raw/zg3d/*.zip                    City of Zagreb ZG3D 2022 LoD2 buildings, one Shapefile per district
  *                                        (regions with sources "zg3d"; see zg3d.ts)
  *
- * The Tel Aviv-Yafo layers are fetched only for regions with sources "tlv".
+ * What a source downloads itself is in pipeline/src/sources/<id>.fetch.ts (the Tel Aviv-Yafo layers only for regions
+ * with sources "tlv", and so on).
  */
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { openArea } from "./areas.ts";
 import { applyOsmFixes } from "./osmfix.ts";
+import { UA, type FetchCtx, type FetchHooks } from "./fetchctx.ts";
 import { LOOKS, REBUILDS, STRUCTURES, TOWERS } from "./landmarks.ts";
-import { download } from "./lgl.ts";
-import { fetchCatasto } from "./campania.ts";
-import { fetchFields } from "./fiona.ts";
-import * as bayern from "./bayern.ts";
-import { fetchParcels } from "./alkis.ts";
-import { fetchGugik } from "./gugik.ts";
 import { FILTERS, downloadExtract, localOsm, type OsmFilter } from "./osmlocal.ts";
 import { overpass } from "./overpass.ts";
 import { styleOf } from "./styles.ts";
 import { RAW } from "./paths.ts";
 import { REGIONS } from "./places.ts";
-import { downloadZg3d } from "./zg3d.ts";
-
-const TLV = "https://gisn.tel-aviv.gov.il/arcgis/rest/services/IView2/MapServer/{layer}/query";
-const UA = { "User-Agent": "isometric-world/0.3 (open-data isometric map)" };
-
-async function arcgisCell(layer: number, [s, w, n, e]: [number, number, number, number], fields: string) {
-  const feats: any[] = [];
-  for (let offset = 0, page = 1000; ; offset += page) {
-    const q = new URLSearchParams({
-      f: "geojson", where: "1=1", geometry: `${w},${s},${e},${n}`, geometryType: "esriGeometryEnvelope",
-      inSR: "4326", outSR: "4326", spatialRel: "esriSpatialRelIntersects", outFields: fields,
-      resultOffset: String(offset), resultRecordCount: String(page),
-    });
-    let batch: any[] | null = null;
-    for (let attempt = 1; attempt <= 5 && !batch; attempt++) {
-      try {
-        const r = await fetch(`${TLV.replace("{layer}", String(layer))}?${q}`, { headers: UA, signal: AbortSignal.timeout(120_000) });
-        const j = await r.json();
-        if (j.error) throw new Error(JSON.stringify(j.error));
-        batch = j.features ?? [];
-      } catch (err) {
-        if (attempt === 5) throw err;
-        await new Promise((res) => setTimeout(res, 3000 * attempt));
-      }
-    }
-    feats.push(...batch!);
-    if (batch!.length < page) return feats;
-  }
-}
-
-/** Query an ArcGIS layer over a grid of small cells (big envelopes time out), deduped by `idField`. */
-async function arcgis(layer: number, bbox: [number, number, number, number], fields: string, idField: string) {
-  const [s, w, n, e] = bbox, step = 0.01;
-  const seen = new Map<unknown, unknown>();
-  const cells: Array<[number, number, number, number]> = [];
-  for (let la = s; la < n; la += step) for (let lo = w; lo < e; lo += step) cells.push([la, lo, Math.min(n, la + step), Math.min(e, lo + step)]);
-  for (const [i, c] of cells.entries()) {
-    for (const f of await arcgisCell(layer, c, fields)) seen.set(f.properties?.[idField] ?? f.id ?? Math.random(), f);
-    process.stdout.write(`\r  layer ${layer}: cell ${i + 1}/${cells.length}, ${seen.size} features`);
-  }
-  process.stdout.write("\n");
-  return { type: "FeatureCollection", features: [...seen.values()] };
-}
-
+import { sourceOf } from "./sources.ts";
 
 const name = process.argv[2] ?? "tlv-core";
 const area = openArea(name);
 const sources = REGIONS[area.region].sources;
+/** The region's data source (sources.ts) and its downloads (sources/<id>.fetch.ts, if it has any). */
+const SOURCE = sourceOf(REGIONS[area.region]);
+const HOOKS_FILE = fileURLToPath(new URL(`./sources/${SOURCE.id}.fetch.ts`, import.meta.url));
+const HOOKS: FetchHooks = existsSync(HOOKS_FILE) ? await import(pathToFileURL(HOOKS_FILE).href) : {};
 /** Buildings come from LoD2 and tree crowns from a surface model or tree inventory (data), not from OSM. */
-const LOD2 = sources === "lgl" || sources === "gugik" || sources === "bayern" || sources === "campania";
-/** Styled look (places.ts `look`): OSM roof/facade colours, tall towers and landmarks on top of the LoD2 meshes. */
+const LOD2 = SOURCE.lod2;
+/** Styled look (Region `look`): OSM roof/facade colours, tall towers and landmarks on top of the LoD2 meshes. */
 const STYLED = REGIONS[area.region].look === "styled";
 const extract = REGIONS[area.region].osmExtract;
 /** Overpass query, or the same selection from the region's local extract. */
@@ -115,33 +74,10 @@ const dir = join(RAW, name);
 mkdirSync(dir, { recursive: true });
 // first: the region outline (outline.ts) is cut from the extract, and the LGL tiles to fetch depend on it
 if (extract) await downloadExtract(extract);
+const ctx: FetchCtx = { name, area, region: REGIONS[area.region], dir, styled: STYLED, style: styleOf(REGIONS[area.region].style), osmQuery };
 
-if (sources === "tlv") {
-  if (!existsSync(join(dir, "tlv_buildings.geojson")))
-    writeFileSync(join(dir, "tlv_buildings.geojson"), JSON.stringify(await arcgis(513, area.bbox,
-      "id_binyan,t_sug_mivne,ms_komot,gova_simplex_2019,min_height,max_height,year", "id_binyan")));
-  if (!existsSync(join(dir, "tlv_canopy.geojson")))
-    writeFileSync(join(dir, "tlv_canopy.geojson"), JSON.stringify(await arcgis(574, area.bbox, "OBJECTID", "OBJECTID")));
-}
-if (sources === "lgl") {
-  const [s, w, n, e] = area.bbox, m = 0.005, g = 0.02; // objects just past the edge; terrain as far as ground.ts reads
-  await download("lod2", [s - m, w - m, n + m, e + m]);
-  await download("ndom1", [s - m, w - m, n + m, e + m]);
-  await download("dgm1", [s - g, w - g, n + g, e + g]);
-  await fetchFields(name, [s - m, w - m, n + m, e + m]); // FIONA fields and their crops (preset crops)
-}
-if (sources === "bayern") {
-  const [s, w, n, e] = area.bbox, m = 0.005, g = 0.02; // as for LGL: objects just past the edge; terrain as far as ground.ts reads
-  await bayern.download("lod2", [s - m, w - m, n + m, e + m]);
-  await bayern.download("dgm1", [s - g, w - g, n + g, e + g]);
-  await bayern.downloadTrees([s - m, w - m, n + m, e + m]);
-}
-if (sources === "gugik") await fetchGugik(REGIONS[area.region].teryt ?? [], area.bbox);
-if (sources === "zg3d") await downloadZg3d();
-if (sources === "campania") {
-  const [s, w, n, e] = area.bbox, m = 0.002; // as scene.ts: buildings centred just outside reach into edge tiles
-  console.log(`  catasto: ${(await fetchCatasto(dir, [s - m, w - m, n + m, e + m])).length} footprints`);
-}
+// the source's own files (the Tel Aviv-Yafo layers, LGL / Bavarian / GUGiK tiles, ZG3D, UrbIS 3D and the street trees)
+await HOOKS.fetchSource?.(ctx);
 if (!existsSync(join(dir, "osm.json"))) {
   const [s, w, n, e] = area.bbox;
   const b = `(${s},${w},${n},${e})`;
@@ -151,7 +87,7 @@ if (!existsSync(join(dir, "osm.json"))) {
   if (!LOD2) parts.push([`way["building"]${b}; relation["building"]${b};`, FILTERS.buildings]);
   parts.push([`node["natural"="tree"]${b};`, FILTERS.trees]);
   // buildings with colour/material tags and the landmarks (the styled look; ZG3D's buildings keep their OSM looks)
-  if (STYLED || sources === "zg3d") parts.push([[
+  if (STYLED || SOURCE.styled) parts.push([[
     ...["building", "building:part"].flatMap((k) => ["roof:colour", "roof:material", "building:colour", "building:material", "min_height", "man_made"].map((v) => `nwr["${k}"]["${v}"]${b};`)),
     ...Object.keys(LOOKS).map((n) => `nwr["building"]["name"="${n}"]${b};`),
     ...Object.keys(TOWERS).map((n) => `nwr["name"="${n}"]${b};`),
@@ -159,32 +95,23 @@ if (!existsSync(join(dir, "osm.json"))) {
     ...Object.keys(REBUILDS).map((q) => `nwr["building"]["wikidata"="${q}"]${b};`),
   ].join(" "), FILTERS.looks]);
   // fountains, whose sculptures the surface model reads as tree crowns (data)
-  if (LOD2 || sources === "zg3d") parts.push([`nwr["amenity"="fountain"]${b};`, FILTERS.fountains]);
+  if (SOURCE.fountains) parts.push([`nwr["amenity"="fountain"]${b};`, FILTERS.fountains]);
   const data = await osmQuery(`[out:json][timeout:300];
 (${parts.map((p) => p[0]).join(" ")});
 out body geom;`, area.bbox, (type, t) => parts.some((p) => p[1](type, t)));
   writeFileSync(join(dir, "osm.json"), JSON.stringify(data));
   console.log(`  osm: ${data.elements.length} elements`);
 }
-// OSM building:parts (Simple 3D Buildings): the municipal layer has one height per footprint, so towers on
-// podiums (Azrieli…) come out as one block. scene.ts swaps in the parts for the buildings they change most.
-if (sources === "tlv" && !existsSync(join(dir, "osm_parts.json"))) {
-  const [s, w, n, e] = area.bbox, b = `(${s},${w},${n},${e})`;
-  const data = await overpass(`[out:json][timeout:300];
-(way["building:part"]${b}; relation["building:part"]${b};);
-out body geom;`);
-  writeFileSync(join(dir, "osm_parts.json"), JSON.stringify(data));
-  console.log(`  osm building parts: ${data.elements.length}`);
-}
-// GUGiK, Campania: every building, for those the 3D models, BDOT10k or the cadastre lack (gugik.ts, campania.ts);
-// kept apart from osm.json, which holds what the look takes from OSM
-if ((sources === "gugik" || sources === "campania") && !existsSync(join(dir, "osm-buildings.json"))) {
+// more of OSM for this source (Tel Aviv-Yafo: building:parts for towers on podiums; GUGiK: every building)
+await HOOKS.fetchOsm?.(ctx);
+// building:parts of regions built from OSM alone (preset osmParts)
+if (!sources && STYLED && styleOf(REGIONS[area.region].style).osmParts && !existsSync(join(dir, "osm-building-parts.json"))) {
   const [s, w, n, e] = area.bbox, b = `(${s},${w},${n},${e})`;
   const data = await osmQuery(`[out:json][timeout:300];
-(way["building"]${b}; relation["building"]${b};);
-out body geom;`, area.bbox, FILTERS.buildings);
-  writeFileSync(join(dir, "osm-buildings.json"), JSON.stringify(data));
-  console.log(`  osm buildings: ${data.elements.length} elements`);
+(way["building:part"]${b}; relation["building:part"]${b};);
+out body geom;`, area.bbox, (type, t) => type !== "node" && !!t["building:part"]);
+  writeFileSync(join(dir, "osm-building-parts.json"), JSON.stringify(data));
+  console.log(`  osm building parts: ${data.elements.length}`);
 }
 // preset greenhouses: OSM greenhouses, for the ones LoD2 lacks (foil tunnels and glasshouses ALKIS doesn't count as buildings)
 if (LOD2 && STYLED && styleOf(REGIONS[area.region].style).greenhouses && !existsSync(join(dir, "osm-greenhouses.json"))) {
@@ -319,28 +246,19 @@ mkdirSync(join(RAW, "dem"), { recursive: true });
   const [s, w, n, e] = area.bbox;
   for (let lat = Math.floor(s - 0.03); lat <= Math.floor(n + 0.03); lat++)
     for (let lon = Math.floor(w - 0.03); lon <= Math.floor(e + 0.03); lon++) {
-      const id = `Copernicus_DSM_COG_10_N${String(lat).padStart(2, "0")}_00_E${String(lon).padStart(3, "0")}_00_DEM`;
-      const file = join(RAW, "dem", `${id}.tif`);
-      if (existsSync(file)) continue;
-      const r = await fetch(`https://copernicus-dem-30m.s3.amazonaws.com/${id}/${id}.tif`, { headers: UA });
-      if (!r.ok) throw new Error(`DEM ${id}: ${r.status}`);
-      writeFileSync(file, Buffer.from(await r.arrayBuffer()));
-      console.log(`  dem: ${id}`);
+      const cell = `N${String(lat).padStart(2, "0")}_00_E${String(lon).padStart(3, "0")}_00_DEM`;
+      const id = `Copernicus_DSM_COG_10_${cell}`, id90 = `Copernicus_DSM_COG_30_${cell}`;
+      if (existsSync(join(RAW, "dem", `${id}.tif`)) || existsSync(join(RAW, "dem", `${id90}.tif`))) continue;
+      let r = await fetch(`https://copernicus-dem-30m.s3.amazonaws.com/${id}/${id}.tif`, { headers: UA }), got = id;
+      // a few GLO-30 tiles are not public (border areas, e.g. N41 E044 with Tbilisi): GLO-90 covers them
+      if (r.status === 404) { r = await fetch(`https://copernicus-dem-90m.s3.amazonaws.com/${id90}/${id90}.tif`, { headers: UA }); got = id90; }
+      if (!r.ok) throw new Error(`DEM ${got}: ${r.status}`);
+      writeFileSync(join(RAW, "dem", `${got}.tif`), Buffer.from(await r.arrayBuffer()));
+      console.log(`  dem: ${got}`);
     }
 }
-// local OSM fixes (pipeline/osm-fixes/<region>.json), on every fetch: a fresh download brings back what OSM gets wrong
+// local OSM fixes (regions/<region>/osm-fixes.json), on every fetch: a fresh download brings back what OSM gets wrong
 for (const l of applyOsmFixes(name)) console.log(`  osm fix ${l}`);
 
-// the look's house gardens and undeclared fields (presets gardens, crops; sources "lgl"): the ALKIS property lines (alkis.ts). Last, so that
-// nothing else waits for them: the LGL serves them from a beta API. Without them fetch ends with an error (a scripted
-// build stops here), but everything else is fetched: ground.ts then lays out no house gardens, and the next fetch
-// asks only for the parcels
-if (sources === "lgl" && STYLED && (STYLE.gardens || STYLE.crops)) {
-  const [s, w, n, e] = area.bbox, m = 0.005; // as the LoD2 buildings: plots just past the edge
-  try {
-    await fetchParcels(name, [s - m, w - m, n + m, e + m]);
-  } catch (err) {
-    console.error(`\n  alkis: no parcels (${(err as Error).message}). Run fetch again later; until then ground lays out no house gardens and no fields on parcels.`);
-    process.exitCode = 1;
-  }
-}
+// last, so that nothing else waits for it: what may fail without holding up the rest (LGL: the ALKIS parcels)
+await HOOKS.fetchLate?.(ctx);

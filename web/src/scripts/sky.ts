@@ -12,7 +12,7 @@ import { ink } from "./ink.ts";
 import { ecefToEnu, llhToEcef } from "../../../pipeline/src/camera.ts";
 import type { Airfield, RoofSign } from "../../../pipeline/src/places.ts";
 
-/** The region's airport: runway threshold and heading (places.ts, passed on in world.json). */
+/** The region's airport: runway threshold and heading (Region `airport`, passed on in world.json). */
 export interface Airport {
   lat: number; lon: number; runwayHeadingDeg: number;
   /** threshold ellipsoid height (m, default 0: sea level) */
@@ -113,7 +113,7 @@ export function airliner(ctx: CanvasRenderingContext2D, body: string, wing: stri
 interface Flock { p: Vec3; h: number; turn: number; timer: number; birds: Array<[number, number, number, number]> }
 
 /**
- * Rotating rooftop signs (places.ts `signs`): a faceted three-pointed star in a ring on a mast, turning about the
+ * Rotating rooftop signs (Region `signs`): a faceted three-pointed star in a ring on a mast, turning about the
  * vertical. Real 3D: the polygons are rotated, lit by the sun (south-west, high, as the shadows) and depth-sorted
  * along the camera's line of sight every frame, so the star turns edge-on and back.
  */
@@ -351,7 +351,7 @@ export class Pigeons {
   }
 }
 
-// ---- light aircraft at a small airfield (places.ts `airfield`) ------------------------------------
+// ---- light aircraft at a small airfield (Region `airfield`) ------------------------------------
 
 /** a flight path: smoothed ENU points with the target speed (m/s) at each, and how its ends fade */
 interface Route { pts: Vec3[]; v: number[]; cum: number[]; len: number; fadeIn: number; fadeOut: number; ground: number }

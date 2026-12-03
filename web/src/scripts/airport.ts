@@ -1,5 +1,5 @@
 /**
- * Airliners on the ground and in the air at the region's airport (places.ts `airport.ground`): each lands on
+ * Airliners on the ground and in the air at the region's airport (Region `airport.ground`): each lands on
  * the runway, turns off at a forward-angled exit, taxis to a free stand, parks, is pushed back, taxis to the
  * threshold end and takes off. The taxi network (OSM runway, taxiways, taxilanes, stand lead-in lines) comes
  * from export's data/airport.<hash>.json. Jets hold behind traffic ahead, departures wait while an arrival

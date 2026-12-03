@@ -1,28 +1,24 @@
 /**
  * Visual QA tour: screenshots the live viewer at well-known places, at street and district zoom.
  *
- *   npx tsx src/tour.ts [url] [outDir] [place …]
+ *   npx tsx src/tour.ts [url] [outDir] [place …]   (TOUR_REGION=<region>: its places, regions/<id>/shots.ts TOUR;
+ *                                                    default israel-center, with the city's URL)
  *
  * Output: <outDir>/<place>_<zoom>.png (scale = screen px per art px: 1 = native, 0.35 = district)
  */
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
-import { llhToPixel } from "./camera.ts";
-import { CHROME, CHROME_ARGS, siteUrl } from "./paths.ts";
+import { llhToPixel, useRegion } from "./camera.ts";
+import { CHROME, CHROME_ARGS, regionModule, siteUrl } from "./paths.ts";
+import { REGIONS } from "./places.ts";
 
-export const PLACES: Record<string, [number, number]> = {
-  rothschild: [32.0636, 34.7745],
-  dizengoff: [32.0778, 34.7740],
-  beach: [32.0790, 34.7665],
-  jaffa: [32.0540, 34.7520],
-  port: [32.0985, 34.7735],
-  yarkon: [32.0980, 34.8050],
-  azrieli: [32.0745, 34.7920],
-  arlozorov: [32.0838, 34.7978],
-  ramatgan: [32.0835, 34.8035],
-  florentin: [32.0560, 34.7700],
-};
+const REGION = process.env.TOUR_REGION || "israel-center";
+if (!REGIONS[REGION]) throw new Error(`unknown region ${REGION}`);
+useRegion(REGION);
+const PLACES = (await regionModule<{ TOUR?: Record<string, [number, number]> }>(REGION, "shots.ts"))?.TOUR ?? {};
+if (!Object.keys(PLACES).length) throw new Error(`no places for ${REGION} (TOUR in regions/${REGION}/shots.ts)`);
+
 
 const [urlArg, outDir = "tour", ...only] = process.argv.slice(2), url = siteUrl(urlArg);
 mkdirSync(outDir, { recursive: true });
@@ -37,7 +33,7 @@ await page.waitForFunction(() => (window as any).__viewer?.world.getItemCount() 
 
 for (const [name, [lat, lon]] of Object.entries(PLACES)) {
   if (only.length && !only.includes(name)) continue;
-  const [x, y] = llhToPixel(lat, lon, 25);
+  const [x, y] = llhToPixel(lat, lon, REGIONS[REGION].groundH);
   for (const scale of [1, 0.35]) {
     await page.evaluate(([gx, gy, s]) => {
       const v = (window as any).__viewer, world = (window as any).__world;

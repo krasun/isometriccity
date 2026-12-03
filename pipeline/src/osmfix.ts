@@ -1,7 +1,7 @@
 /**
  * Local fixes to OpenStreetMap, applied to every download so they survive a fresh fetch.
  *
- * pipeline/osm-fixes/<region>.json lists what OSM gets wrong or leaves out, each checked against an open orthophoto:
+ * regions/<region>/osm-fixes.json lists what OSM gets wrong or leaves out, each checked against an open orthophoto:
  *   { "el": "way/88645269", "tags": { "surface": "clay" } }                 set tags ("" deletes one)
  *   { "add": "way/-1", "tags": {…}, "outer": "way/24786481" }               a new way on an existing way's geometry
  *   { "add": "relation/-2", "tags": {…}, "outer": "way/23371098",
@@ -17,17 +17,15 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AREAS } from "./areas.ts";
-import { RAW } from "./paths.ts";
+import { RAW, regionFile } from "./paths.ts";
 
 type LatLon = { lat: number; lon: number };
 type Ring = string | { inset: string; m: number } | [number, number][];
 type Fix = { el?: string; add?: string; tags: Record<string, string>; outer?: Ring; inner?: Ring; where?: string; evidence?: string };
 
-const FIXES = fileURLToPath(new URL("../osm-fixes", import.meta.url));
-
 export function fixesFor(region: string): Fix[] {
-  const f = join(FIXES, `${region}.json`);
-  return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")).fixes : [];
+  const f = regionFile(region, "osm-fixes.json");
+  return f ? JSON.parse(readFileSync(f, "utf8")).fixes : [];
 }
 
 /** ring shrunk by m metres (miter offset in a local metric frame; fine for the convex shapes of sports grounds) */

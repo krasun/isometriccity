@@ -7,9 +7,10 @@
 import * as agropoli from "./landmarks/agropoli.ts";
 import * as stuttgart from "./landmarks/stuttgart.ts";
 import { graduationTower } from "./landmarks/structures.ts";
+import * as tbilisi from "./landmarks/tbilisi.ts";
 import * as wieliczka from "./landmarks/wieliczka.ts";
-import * as zagreb from "./landmarks/zagreb.ts";
 import * as munich from "./landmarks/munich.ts";
+import * as zagreb from "./landmarks/zagreb.ts";
 import { CLAD, lathe, type P2, type Piece } from "./landmarks/shapes.ts";
 
 export { lathe, type Piece };
@@ -115,10 +116,9 @@ export { NOT_BUILDINGS, PAVED_PARKS, vault } from "./landmarks/agropoli.ts";
 /** Hand-placed spots of a region's town props (preset townProps; scene.ts). */
 export const TOWN_SPOTS: Record<string, typeof agropoli.SPOTS> = { agropoli: agropoli.SPOTS };
 
-/** Looks set directly by name (wall, roof, façade style): Zagreb's and Agropoli's landmarks. */
-export const PAINT = { ...zagreb.PAINT, ...agropoli.PAINT };
-// Zagreb (landmarks/zagreb.ts): rebuilt LoD2 landmarks, the market umbrellas
+// Zagreb (landmarks/zagreb.ts): looks set directly, rebuilt LoD2 landmarks, the market umbrellas
 import type { RebuildCtx } from "./landmarks/zagreb.ts";
+export const PAINT: Record<string, { wall?: number[]; roof?: number[]; style?: number }> = { ...zagreb.PAINT, ...tbilisi.PAINT, ...agropoli.PAINT };
 export { UMBRELLAS, umbrellas, type MeshRef, type RebuildCtx } from "./landmarks/zagreb.ts";
 /** Landmarks rebuilt in part from their LoD2 meshes and OSM building:parts, keyed by OSM wikidata (names repeat). */
 export const REBUILDS: Record<string, (ctx: RebuildCtx) => Piece[]> = { ...zagreb.REBUILDS, ...stuttgart.REBUILDS };

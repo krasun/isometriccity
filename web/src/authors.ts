@@ -33,6 +33,7 @@ export const AUTHORS: Record<string, Author> = {
     social: { x: "https://x.com/DmytroKrasun", bluesky: "https://bsky.app/profile/dmytrokrasun.com", github: "https://github.com/krasun", linkedin: "https://www.linkedin.com/in/dmytrokrasun/" },
     projects: [
       { name: "ScreenshotOne", url: "https://screenshotone.com", text: "One of [the best screenshot APIs](https://screenshotapis.com/) for developers and AI agents." },
+      { name: "Explore Economy", url: "https://exploreeconomy.com/", text: "Interactive maps of how money moves through an economy, from official open data." },
       { name: "Open Graph Examples", url: "https://opengraphexamples.com/", text: "Advice and tools for better social cards." },
       { name: "Open Graph Debugger", url: "https://opengraphdebug.com", text: "Validate your Open Graph tags." },
       { name: "Puppeteer Guide", url: "https://puppeteer.guide", text: "A guide to the Puppeteer library." },
@@ -145,6 +146,37 @@ export const AUTHORS: Record<string, Author> = {
       { name: "Wildfire monitoring", url: "https://wildfires.gaia-project.cloud", text: "Real-time active-fire maps from VIIRS, MTG/MSG and Sentinel data." },
     ],
     cities: [{ slug: "agropoli", title: "Agropoli" }],
+  },
+  "jaba-shavishvili": {
+    name: "Jaba Shavishvili", url: "https://jabashavishvili.com/",
+    role: "Founder of the Tbilisi Hip-Hop Festival",
+    bio: [
+      "Jaba works in digital product and marketing in Tbilisi. He is head of ecommerce and digital at Silk Hospitality; before that he was a digital product owner at Cellfie Mobile (VEON Georgia) and worked in PR and publishing, among other things as a long-running editor at Marketer.ge.",
+      "The other half of his life is music. He founded the Tbilisi Hip-Hop Festival, co-founded and chairs the Association of Georgian Music Business, and co-founded the Georgian Music Legacy Collection, a vinyl-only label reissuing overlooked Georgian recordings. He writes about Georgian music, hosts the Daira Podcast and the Digger show on Mutant Radio, and DJs as Beatchild.",
+    ],
+    social: { github: "https://github.com/Beatchild", linkedin: "https://www.linkedin.com/in/jabashavishvili/" },
+    projects: [
+      { name: "Georgian Music Legacy Collection", url: "https://gmlc.bandcamp.com/", text: "Vinyl reissues of independent Georgian music." },
+      { name: "Fonoteka", url: "https://beatchild.github.io/fonoteka/", text: "An interactive archive of Georgian music, 1920 to today." },
+      { name: "Daira Podcast", url: "https://soundcloud.com/daira-podcast", text: "A podcast about music." },
+      { name: "Digger", url: "https://soundcloud.com/mutantradio/sets/digg-w-jaba-shavishvili", text: "His record digging show on Mutant Radio." },
+    ],
+    cities: [{ slug: "tbilisi", title: "Tbilisi" }],
+  },
+  "vassilios-zalimidis": {
+    name: "Vassilios Zalimidis", url: "https://zalimidis.dev",
+    role: "Full-stack developer, founder of The Weekly Dev",
+    bio: [
+      "Vassilios is a full-stack TypeScript developer in Brussels, working with React, Next.js and Node.js. Vassilios runs The Weekly Dev SRL and builds SaaS products end to end, with most care for apps that are fast, reliable and easy to use.",
+      "Before that: full-stack and React work at Sopra Steria in Belgium and Luxembourg, and frontend development at Derbigum.",
+    ],
+    social: { x: "https://x.com/zalimidis", github: "https://github.com/Shuin-San", linkedin: "https://www.linkedin.com/in/vassilioszalimidis/" },
+    projects: [
+      { name: "Centrikos", url: "https://centrikos.com", text: "Projects and tasks, with client portals that keep clients in the loop." },
+      { name: "Wkly Links", url: "https://wkly.link", text: "A privacy-first link shortener with passwords, expiry dates and analytics." },
+      { name: "The Weekly Dev", url: "https://theweeklydev.com", text: "Weekly dev tips, tutorials and insights for developers." },
+    ],
+    cities: [{ slug: "brussels", title: "Brussels" }],
   },
 };
 

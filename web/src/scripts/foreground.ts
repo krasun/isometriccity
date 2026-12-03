@@ -1,5 +1,5 @@
 /**
- * The foreground layer (export.ts "fg", regions with `life.foreground`): what stands higher than a car, tree
+ * The foreground layer (export.ts "fg", every region): what stands higher than a car, tree
  * crowns and the walls and roofs of buildings above ~2.5 m, cut out of the map tiles and transparent elsewhere.
  * Drawn back over the vehicles, and only where they are, so cars pass under crowns and behind houses instead of
  * over them. Tiles come at the level whose pixels are about a screen pixel, are fetched as needed and kept

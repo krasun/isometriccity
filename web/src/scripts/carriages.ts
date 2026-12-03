@@ -1,6 +1,6 @@
 /**
  * Horse-drawn carriages (Kraków's dorożki): a few white or black carriages, each behind a horse,
- * walking slowly round a closed loop (places.ts `life.carriages`, the living street round Rynek Główny).
+ * walking slowly round a closed loop (Region `life.carriages`, the living street round Rynek Główny).
  * Now and then one stops for a while at the stand, and the ones behind keep their distance.
  * Drawn as small 3D boxes like the cars (traffic.ts), on the road's height and hidden where the
  * road is behind buildings.

@@ -1,5 +1,5 @@
 /**
- * Cloud shadows drifting over the map (places.ts `effects.clouds`): soft patches of shade a few hundred metres
+ * Cloud shadows drifting over the map (Region `effects.clouds`): soft patches of shade a few hundred metres
  * across, moving with a light west-south-westerly wind, fixed to the ground like everything on the map. Two layers
  * of tileable noise (a cool grey-blue, like the map's shadows) of different sizes and speeds, so the pattern never
  * visibly repeats, each a pattern fill over the screen on the overlay. They fade out when the map is zoomed far out,

@@ -4,7 +4,7 @@
  *
  *   npm -w pipeline run scene -- tlv-core
  *
- * Sources per region (places.ts `sources`): Tel Aviv-Yafo municipal buildings + canopy ("tlv"),
+ * Sources per region (Region `sources`): Tel Aviv-Yafo municipal buildings + canopy ("tlv"),
  * LGL LoD2 buildings + nDOM1 tree crowns ("lgl"), Bavarian LoD2 buildings + Einzelbäume trees ("bayern"), GUGiK LoD2/LoD1 buildings (with BDOT10k and OSM outlines of
  * those they lack) + NMPT crowns ("gugik"), ZG3D LoD2 buildings + OSM trees and crowns generated from OSM land
  * cover ("zg3d", greenery.ts), else OSM buildings + trees. Regions with look "styled" (and Zagreb, drawn the
@@ -24,6 +24,7 @@ import { CAMERA, ecefToEnu, enuToLlh, enuToPixel, llhToEcef } from "./camera.ts"
 import { isBridge } from "./bridges.ts";
 import { crowns } from "./canopy.ts";
 import { styleOf } from "./styles.ts";
+import { enclosing, roofed } from "./osmroof.ts";
 import { powerLines } from "./power.ts";
 import { playLayout, playPieces } from "./playgrounds.ts";
 import { parkLayout, parkPieces } from "./parking.ts";
@@ -55,9 +56,13 @@ import { alkisKind, type Lod2Building, parseLod2, triangulate, type V3 } from ".
 import { DERIVED, RAW, readJson } from "./paths.ts";
 import { REGIONS } from "./places.ts";
 import { fromUtm, toUtm } from "./utm.ts";
+import { sourceOf, styledLook } from "./sources.ts";
+import { surveyOf } from "./survey.ts";
 import { zg3dBuildings } from "./zg3d.ts";
 import { fieldStats, planFields } from "./fields.ts";
 import { dockPieces, planYards, YARD_SIZES, type YardFeature, type YardItem } from "./yards.ts";
+import { bxlTrees } from "./bxl.ts";
+import { urbisBuildings } from "./urbis.ts";
 
 /** a.push(...b) without spreading: a whole city's hedges or meshes overflow the call stack as arguments */
 function pushAll<T>(a: T[], b: Iterable<T>) { for (const x of b) a.push(x); }
@@ -265,7 +270,9 @@ function zg3dStyle(b: Lod2Building): [number, number] {
   const flatOnly = b.roofType === "1000", A = Math.abs(area2(b.footprint)), h = standing(b);
   const r = hash(Math.round(b.center[0] * 1e6) ^ Math.round(b.center[1] * 1e6));
   const r2 = hash(Math.round(b.center[1] * 1e6) * 7 + 3);
-  const tile = r < 0.55 ? 0 : r < 0.8 || A < 600 ? 1 : 2; // red and brown tile; a fifth of the big blocks dark sheet
+  const tile = TOWN_ROOFS && (b.id === "osm" || b.id.startsWith("urbis/")) // preset townRoofs: slate for its share, else brown (three fifths) or red tile
+    ? (r < TOWN_ROOFS.slate ? 2 : r < TOWN_ROOFS.slate + (1 - TOWN_ROOFS.slate) * 0.6 ? 1 : 0)
+    : r < 0.55 ? 0 : r < 0.8 || A < 600 ? 1 : 2; // red and brown tile; a fifth of the big blocks dark sheet
   const flat = r2 < 0.62 ? 3 : r2 < 0.94 ? 5 : 6;          // grey bitumen, light membrane, few green roofs
   const k = (pitched: number, f: number) => pitched * 10 + f;
   if (h < 3.5 || (A < 40 && h < 6)) return [4, k(tile, 5)];               // garages, sheds, kiosks
@@ -297,12 +304,15 @@ const area = openArea(name);
 const bbox = area.bbox;
 const region = REGIONS[area.region];
 /**
- * Styled look (places.ts `look`): OSM looks and landmarks on the LoD2 meshes, tunnel portals, bridge models. Zagreb
+ * Styled look (Region `look`): OSM looks and landmarks on the LoD2 meshes, tunnel portals, bridge models. Zagreb
  * (sources "zg3d") gets them too: its LoD2 is drawn the same way (page/renderer.ts) for its painter.
  */
-const STYLED = region.look === "styled" || region.sources === "zg3d";
+const SOURCE = sourceOf(region);
+const STYLED = styledLook(region);
 /** Building kinds drawn with monumental walls (styles.ts). */
 const MONUMENTAL = new Set(styleOf(region.style).monumental);
+/** Preset townRoofs: pitched roofs on OSM homes and old-town blocks of any outline (osmMesh), slate or tile. */
+const TOWN_ROOFS = styleOf(region.style).townRoofs;
 
 /**
  * Façade features from what a building is used for (BDOT10k functions; drawn by page/renderer.ts), bits:
@@ -326,14 +336,14 @@ function facadeFlags(b: Lod2Building): number {
   return f;
 }
 /** Buildings are LoD2 meshes and tree crowns come from a surface model (LGL, GUGiK) or a tree inventory (Bavaria's
- *  Einzelbäume) or Campania (PST DSM − DTM), not from OSM. */
-const LOD2 = region.sources === "lgl" || region.sources === "gugik" || region.sources === "bayern" || region.sources === "campania";
+ *  Einzelbäume), not from OSM. */
+const LOD2 = SOURCE.lod2;
 /** Geoid undulation: orthometric (MSL) + this = ellipsoid height. */
 const GEOID = region.geoidM;
 const raw = join(RAW, name);
 /** OSM buildings become meshes with roofs (osmMesh): the ones ZG3D lacks, or every one in a styled region with no 3D
  *  source (OSM only); trees and crowns from OSM there too. */
-const OSM_MESH = region.sources === "zg3d" || (!region.sources && STYLED);
+const OSM_MESH = SOURCE.osmFill && STYLED;
 if (!existsSync(join(DERIVED, name, "ground", "meta.json"))) throw new Error(`run: npm run ground -- ${name}`);
 // terrain from ground.ts: objects are binned by where they really stand
 const gmeta = readJson(join(DERIVED, name, "ground", "meta.json"));
@@ -357,6 +367,27 @@ const tlvRecs: Array<{ b: Building; holes: P2[][]; id: number }> = [];
 const trees: Array<[number, number, number, number, number?]> = [];
 const shrubs: Array<[number, number, number, number, number?]> = []; // bushes and hedges (preset bushes; preset gardens: planted edges, 5th a bloom colour)
 const mappedTrees: P2[] = []; // zg3d: OSM natural=tree, which generated crowns keep clear of
+/**
+ * bxl: Bruxelles Mobilité's living street trees (bxl.ts), each with its species, height and crown; they stand in for
+ * the OSM trees mapped within 3 m of them (the same tree mapped twice), and generated crowns keep clear of them too.
+ */
+const inventory: P2[] = [], inventoryCrowns: ReturnType<typeof osmTreeCrown>[] = [];
+const inventoryGrid = new Map<string, P2[]>();
+if (region.sources === "bxl") {
+  const m = 0.002; // trees just outside still reach into edge tiles
+  for (const tr of bxlTrees([bbox[0] - m, bbox[1] - m, bbox[2] + m, bbox[3] + m])) {
+    const q = toEnu(tr.lon, tr.lat), p: P2 = [q[0], q[1]];
+    inventory.push(p);
+    inventoryCrowns.push(osmTreeCrown(tr.tags, p[0], p[1]));
+    const k = `${Math.floor(p[0] / 10)}_${Math.floor(p[1] / 10)}`;
+    (inventoryGrid.get(k) ?? inventoryGrid.set(k, []).get(k)!).push(p);
+  }
+}
+const inInventory = (p: P2) => {
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++)
+    if (inventoryGrid.get(`${Math.floor(p[0] / 10) + dx}_${Math.floor(p[1] / 10) + dy}`)?.some((q) => Math.hypot(q[0] - p[0], q[1] - p[1]) < 3)) return true;
+  return false;
+};
 const meshes: Lod2Building[] = [];
 
 // 1. Tel Aviv-Yafo municipal buildings: surveyed heights.
@@ -505,14 +536,14 @@ if (LOD2) {
   const m = 0.002; // buildings whose centre is just outside still reach into edge tiles
   const box = [bbox[0] - m, bbox[1] - m, bbox[2] + m, bbox[3] + m];
   let ndom: ((x: number, y: number) => number) | null = null, toXy = toUtm, fromXy = fromUtm;
-  if (region.sources === "lgl" || region.sources === "bayern") {
+  if (SOURCE.survey) {
     // preset powerLines: the model's pylons are 15 m posts (function 51002_1251, mast); power.ts builds the OSM pylons
     // instead, so a mast within 8 m of an OSM tower goes (other masts stay)
     const pylons: P2[] = STYLED && styleOf(region.style).powerLines && existsSync(join(raw, "osm-power.json"))
       ? readJson(join(raw, "osm-power.json")).elements.filter((e: { type: string; tags?: Record<string, string> }) => e.type === "node" && /^(tower|portal)$/.test(e.tags?.power ?? ""))
         .map((e: { lat: number; lon: number }) => toUtm(e.lat, e.lon) as unknown as P2) : []; // LoD2 outlines are UTM here
     let posts = 0;
-    for (const f of (region.sources === "bayern" ? bayern.lod2Files : lod2Files)(box)) {
+    for (const f of ((await surveyOf(region))?.lod2Files ?? lod2Files)(box)) {
       const bs = parseLod2(f.xml, box, GEOID).filter((b) => {
         if (b.fn !== "51002_1251" || !pylons.length) return true;
         const pts = b.xy.flat(), c: P2 = [pts.reduce((s, q) => s + q[0], 0) / pts.length, pts.reduce((s, q) => s + q[1], 0) / pts.length];
@@ -629,7 +660,7 @@ if (LOD2) {
   // crowns stand in the water. The water areas ground.ts joined (with their islands as holes) too; LGL and Bayern only
   {
     const fp = join(DERIVED, name, "ground", "features.json");
-    if ((region.sources === "lgl" || region.sources === "bayern") && existsSync(fp)) for (const f of readJson(fp) as Array<{ k: string; r?: P2[][] }>) {
+    if (SOURCE.survey && existsSync(fp)) for (const f of readJson(fp) as Array<{ k: string; r?: P2[][] }>) {
       if (f.k !== "water" || !f.r?.length) continue;
       const all = f.r.flat();
       water.push({ r: f.r, b: [Math.min(...all.map((q) => q[0])), Math.min(...all.map((q) => q[1])), Math.max(...all.map((q) => q[0])), Math.max(...all.map((q) => q[1]))] });
@@ -677,7 +708,7 @@ if (LOD2) {
     trees.push([p[0], p[1], c.r, Math.max(c.r * 0.6 + 1, c.h - c.r * 0.85)]);
   }
   // preset bushes: the low surface model where the photo is green, off buildings and crowns (gugik.ts bushes)
-  if (region.sources === "gugik" && STYLED && styleOf(region.style).bushes) {
+  if (SOURCE.bushes && STYLED && styleOf(region.style).bushes) {
     const kept = cs.filter((_, i) => !foliage || foliage[i]);
     for (const b of await bushes(ndom!, meshes.flatMap((m) => m.xy), kept, box)) {
       const [lat, lon] = fromXy(b.e, b.n), p = toEnu(lon, lat);
@@ -751,6 +782,25 @@ if (region.sources === "zg3d") {
   const q = (f: number) => shifts.length ? shifts[Math.floor(f * (shifts.length - 1))].toFixed(1) : "-";
   console.log(`  zg3d: ${bs.length} buildings; moved to terrain by ${q(0.05)} / ${q(0.5)} / ${q(0.95)} m (5/50/95 %)`);
 }
+// 1d. Brussels: UrbIS 3D LoD2 buildings (urbis.ts), read by the ZG3D code (the same MultiPatch format) and moved to the
+// Copernicus terrain the same way; OSM fills in only the buildings UrbIS lacks
+if (region.sources === "bxl") {
+  const m = 0.002;
+  const bs = urbisBuildings([bbox[0] - m, bbox[1] - m, bbox[2] + m, bbox[3] + m], GEOID);
+  const shifts: number[] = [];
+  for (const b of bs) {
+    const fc = centre(b.footprint), d = Math.min(...b.footprint.map(([x, y]) => groundAt(x, y)), groundAt(...fc)) - b.base;
+    for (let i = 2; i < b.roof.length; i += 3) b.roof[i] += d;
+    for (let i = 2; i < b.wall.length; i += 5) b.wall[i] += d;
+    b.base += d;
+    shifts.push(d);
+    tlvCover.push(b.footprint);
+  }
+  pushAll(meshes, bs);
+  shifts.sort((a, b) => a - b);
+  const q = (f: number) => shifts.length ? shifts[Math.floor(f * (shifts.length - 1))].toFixed(1) : "-";
+  console.log(`  urbis 3d: ${bs.length} buildings; moved to terrain by ${q(0.05)} / ${q(0.5)} / ${q(0.95)} m (5/50/95 %)`);
+}
 
 // 2. OSM buildings where the municipal layer has nothing (Ramat Gan, Givatayim, Bnei Brak…).
 const coverGrid = new Map<string, P2[][]>(); // 50 m grid of municipal footprints for overlap tests
@@ -769,7 +819,7 @@ const covered = (pt: P2) => {
  * roof furniture of its surveyed neighbours: gabled or hipped on a four-cornered outline (roof:shape, or houses
  * without one), else flat. `addRoof`: the height came from levels, so the roof goes on top of it.
  */
-function osmMesh(ring: P2[], h: number, t: Record<string, string>, addRoof: boolean): Lod2Building {
+function osmMesh(ring: P2[], h: number, t: Record<string, string>, addRoof: boolean, ridge: P2 | null = null): Lod2Building {
   const base = Math.min(...ring.map(([x, y]) => groundAt(x, y)));
   const roof: number[] = [], wall: number[] = [];
   const shape = t["roof:shape"] ?? (/^(house|detached|semidetached_house|farm|garage|shed|barn|farm_auxiliary)$/.test(t.building) ? "gabled" : "flat");
@@ -781,6 +831,41 @@ function osmMesh(ring: P2[], h: number, t: Record<string, string>, addRoof: bool
     along += L;
   };
   let r = ring;
+  // preset townRoofs: homes and old-town blocks without roof:shape, on any outline, under a gabled roof whose ridge runs
+  // along `ridge` (the walls not shared with a neighbour) or the footprint's length
+  const auto = !!TOWN_ROOFS && !t["roof:shape"] && TOWNHOUSE.test(t.building ?? "") && h <= TOWN_ROOFS.maxHeight
+    && Math.abs(area2(ring)) / 2 <= TOWN_ROOFS.maxArea;
+  if (auto) {
+    const u = ridge ?? longAxis(ring), n: P2 = [-u[1], u[0]];
+    const ds = r.map((p) => p[0] * n[0] + p[1] * n[1]), dm = (Math.min(...ds) + Math.max(...ds)) / 2;
+    const half = (Math.max(...ds) - Math.min(...ds)) / 2;
+    const rh = Math.min(parseFloat(t["roof:height"]) || 0.84 * half, 0.45 * h, 5.5);
+    if (half >= 1.5 && rh >= 1) {
+      if (addRoof) h += rh;
+      const eave = h - rh, off = (p: P2) => p[0] * n[0] + p[1] * n[1] - dm, z = (p: P2) => eave + rh * (1 - Math.min(1, Math.abs(off(p)) / half));
+      // the two roof planes: the outline cut along the ridge, each half planar
+      for (const s of [1, -1]) {
+        const poly: P2[] = [];
+        for (let i = 0; i < r.length; i++) {
+          const a = r[i], b = r[(i + 1) % r.length], da = s * off(a), db = s * off(b);
+          if (da >= 0) poly.push(a);
+          if ((da >= 0) !== (db >= 0)) { const k = da / (da - db); poly.push([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k]); }
+        }
+        if (poly.length < 3) continue;
+        for (const tri of triangulate([poly.map((p) => [p[0], p[1], base + z(p)] as V3)]) ?? []) for (const v of tri) roof.push(...v);
+      }
+      // walls up to the roof: eaves along the slopes, gables where an edge crosses the ridge
+      for (let i = 0; i < r.length; i++) {
+        const a = r[i], b = r[(i + 1) % r.length], da = off(a), db = off(b);
+        if ((da > 0 && db < 0) || (da < 0 && db > 0)) {
+          const k = da / (da - db), q: P2 = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k];
+          side(a, q, z(a), z(q)); side(q, b, z(q), z(b));
+        } else side(a, b, z(a), z(b));
+      }
+      const c = centre(ring);
+      return { id: "osm", fn: "zg3d", roofType: "3100", height: h, base, roof, wall, footprint: ring, center: [c[1] / 1e5, c[0] / 1e5], xy: [] };
+    }
+  }
   const pitched = r.length === 4 && /^(gabled|hipped|half-hipped|gabled_height_moved)$/.test(shape);
   if (pitched) {
     const len = (i: number) => Math.hypot(r[(i + 1) % 4][0] - r[i][0], r[(i + 1) % 4][1] - r[i][1]);
@@ -814,6 +899,138 @@ function osmMesh(ring: P2[], h: number, t: Record<string, string>, addRoof: bool
   return { id: "osm", fn: "zg3d", roofType: pitched ? "3100" : "1000", height: h, base, roof, wall, footprint: ring, center: [c[1] / 1e5, c[0] / 1e5], xy: [] };
 }
 
+/** Presets osmRoofs, osmParts, osmLevels (styles.ts): how regions built from OSM alone draw its buildings. */
+const OSM_PRESET = OSM_MESH && !region.sources ? styleOf(region.style) : null;
+/** Low houses whose roof nobody mapped: kinds that are not halls, blocks or sheds of their own. */
+const PLAIN = /^(yes|house|detached|semidetached_house|residential|terrace|historic|farm|hut|cabin|bungalow|villa|guest_house)$/;
+const GOLD = [0.86, 0.70, 0.32]; // gilded domes
+const CHURCH = /^(church|cathedral|chapel|monastery)$/;
+const ROOF_SHAPE = /^(gabled|hipped|half-hipped|side_hipped|pyramidal|crosspitched|skillion|gambrel|mansard|round|half_round|cone|dome|onion)$/;
+const CURVED = /^(dome|cone|onion|round|half_round)$/;
+const roofStats: Record<string, number> = {};
+/** osmMesh for the presets above: any outline, `h` m to the eaves if `addRoof`, else to the top. */
+function osmRoofMesh(ring: P2[], h: number, t: Record<string, string>, addRoof: boolean, id: number): Lod2Building {
+  const gs = ring.map(([x, y]) => groundAt(x, y)), base = Math.min(...gs), R = enclosing(ring);
+  h = Math.max(h, Math.max(...gs) - base + 2.8); // on a slope the uphill side keeps a storey
+  const A = Math.abs(area2(ring)), fill = A / Math.max(1, 4 * R.a * R.b);
+  let shape = t["roof:shape"] ?? "flat";
+  const mapped = ROOF_SHAPE.test(shape);
+  if (!t["roof:shape"]) {
+    const church = CHURCH.test(t.building ?? "");
+    if ((church && fill > 0.6) || (PLAIN.test(t.building ?? "") && h <= 11 && A >= 25 && A <= 700 && fill > 0.72)) shape = church || hash(id) < 0.4 ? "gabled" : "hipped";
+  }
+  if (!ROOF_SHAPE.test(shape)) shape = "flat";
+  let rh = 0;
+  if (shape !== "flat") {
+    rh = parseFloat(t["roof:height"]) || (CURVED.test(shape) ? R.b : Math.min(shape === "skillion" ? 2 : 4.5, (shape === "skillion" ? 0.25 : 0.55) * R.b));
+    if (!addRoof) rh = Math.min(rh, 0.75 * h);
+    else h += rh;
+  }
+  const key = `${shape}${mapped ? " (mapped)" : ""}`;
+  roofStats[key] = (roofStats[key] ?? 0) + 1;
+  const m = roofed(ring, base, 0, h, shape, rh, t["roof:orientation"] === "across"), c = centre(ring), P = OSM_PRESET!.osmRoofs!;
+  const pitched = shape !== "flat";
+  return { id: "osm", fn: "zg3d", roofType: pitched ? "3100" : "1000", height: h, base, ...m, footprint: ring, center: [c[1] / 1e5, c[0] / 1e5], xy: [],
+    ...(pitched ? { roofRgb: P[Math.floor(hash(id * 31 + 7) * P.length)] } : {}) };
+}
+/** building:parts of the area (preset osmParts), in a 50 m grid by their centre */
+type OsmPart = { ring: P2[]; t: Record<string, string> };
+const osmParts = new Map<string, OsmPart[]>();
+if (OSM_PRESET?.osmParts && existsSync(join(raw, "osm-building-parts.json")))
+  for (const el of readJson(join(raw, "osm-building-parts.json")).elements) {
+    if (el.tags?.["building:part"] === "no" || el.tags?.location === "underground" || parseFloat(el.tags?.layer) < 0) continue;
+    const g = el.type === "way" ? el.geometry : el.members?.find((m: any) => m.role === "outer" && m.geometry?.length)?.geometry;
+    const ring = g?.length >= 4 ? ringFromLonLat(g.map((q: any) => [q.lon, q.lat])) : null;
+    if (!ring) continue;
+    const c = centre(ring), k = `${Math.floor(c[0] / 50)}_${Math.floor(c[1] / 50)}`;
+    (osmParts.get(k) ?? osmParts.set(k, []).get(k)!).push({ ring, t: el.tags });
+  }
+function partsIn(ring: P2[]) {
+  const xs = ring.map((p) => p[0]), ys = ring.map((p) => p[1]), found: OsmPart[] = [];
+  if (!osmParts.size) return found;
+  for (let gx = Math.floor(Math.min(...xs) / 50); gx <= Math.floor(Math.max(...xs) / 50); gx++)
+    for (let gy = Math.floor(Math.min(...ys) / 50); gy <= Math.floor(Math.max(...ys) / 50); gy++)
+      for (const p of osmParts.get(`${gx}_${gy}`) ?? []) if (inside(centre(p.ring), ring)) found.push(p);
+  return found;
+}
+/** The building:parts of one building as meshes on its ground; null: too few of them, the outline is drawn. */
+function partMeshes(ring: P2[], t: Record<string, string>): Lod2Building[] | null {
+  const ps = partsIn(ring).filter((p) => p.t.height || p.t["building:levels"]);
+  if (!ps.length || ps.reduce((s, p) => s + Math.abs(area2(p.ring)), 0) < 0.7 * Math.abs(area2(ring))) return null;
+  const base = Math.min(...ring.map(([x, y]) => groundAt(x, y))), church = CHURCH.test(t.building ?? ""), own = wallLook(t);
+  return ps.map((p) => {
+    const levels = parseFloat(p.t["building:levels"]), top = parseFloat(p.t.height) || levels * FLOOR + 1;
+    const min = Math.max(0, Math.min(parseFloat(p.t.min_height) || (parseFloat(p.t["building:min_level"]) || 0) * FLOOR, top - 0.5));
+    const shape = ROOF_SHAPE.test(p.t["roof:shape"] ?? "") ? p.t["roof:shape"] : "flat", R = enclosing(p.ring);
+    const rh = shape === "flat" ? 0 : Math.max(0, Math.min(parseFloat(p.t["roof:height"]) || (CURVED.test(shape) ? R.b : 0.55 * R.b), top - min - 0.2));
+    const w = wallLook(p.t), c = centre(p.ring);
+    const gold = /^gold(en)?$/.test(p.t["roof:colour"] ?? "") ? GOLD : null, paint = PAINT[t.name] ?? {};
+    const look = { roof: gold ?? roofRgb(p.t) ?? paint.roof ?? (church ? ROOF_NAMED.grey : null), wall: w.wall ?? paint.wall ?? own.wall, style: w.style ?? own.style ?? (church ? 4 : null), bare: church };
+    return { id: "osm", fn: "zg3d", roofType: shape === "flat" ? "1000" : "3100", height: top, base, ...roofed(p.ring, base, min, top, shape, rh, p.t["roof:orientation"] === "across"),
+      footprint: p.ring, center: [c[1] / 1e5, c[0] / 1e5], xy: [], look } as unknown as Lod2Building;
+  });
+}
+/** Storeys of a building nobody counted, by the preset's table. */
+function guessLevels(kind: string, A: number) {
+  const tab = OSM_PRESET!.osmLevels!, row = tab[kind] ?? (/^(semidetached_house|terrace|farm|villa|bungalow)$/.test(kind) ? tab.house : tab.other);
+  return row.find(([to]) => A <= to)![1];
+}
+let partBuildings = 0;
+/** OSM building uses that get a pitched roof under preset townRoofs (homes, shops and old-town blocks). */
+const TOWNHOUSE = /^(yes|house|terrace|residential|apartments|detached|semidetached_house|retail|commercial|hotel|mixed_use)$/;
+/** unit vector along a footprint's longest extent (its longest edge's direction) */
+function longAxis(r: P2[]): P2 {
+  let best = 0, ax: P2 = [1, 0];
+  for (let i = 0; i < r.length; i++) {
+    const dx = r[(i + 1) % r.length][0] - r[i][0], dy = r[(i + 1) % r.length][1] - r[i][1], L = Math.hypot(dx, dy);
+    if (L > best) { best = L; ax = [dx / L, dy / L]; }
+  }
+  return ax;
+}
+/**
+ * Preset townRoofs: the edges of every OSM building outline in a 10 m grid, so a building knows which of its walls it
+ * shares with a neighbour (a party wall in a row of terraced houses). Its ridge then runs along the walls it doesn't
+ * share, the street front and the back (`ridgeAxis`).
+ */
+const party = new Map<string, Array<[number, P2, P2]>>();
+if (TOWN_ROOFS && OSM_MESH) {
+  for (const el of osm.elements) {
+    if (el.type !== "way" || !el.tags?.building || !el.geometry || el.geometry.length < 4) continue;
+    const ring = ringFromLonLat(el.geometry.map((q: any) => [q.lon, q.lat]));
+    if (!ring) continue;
+    for (let i = 0; i < ring.length; i++) {
+      const a = ring[i], b = ring[(i + 1) % ring.length];
+      const cells = new Set([a, b, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]].map((p) => `${Math.floor(p[0] / 10)}_${Math.floor(p[1] / 10)}`));
+      for (const k of cells) (party.get(k) ?? party.set(k, []).get(k)!).push([el.id, a, b]);
+    }
+  }
+}
+/** Along the edges of `ring` (OSM way `id`) not shared with another building, when at least a fifth of its outline is
+ *  shared; null for a free-standing building (its ridge runs along its length). */
+function ridgeAxis(ring: P2[], id: number): P2 | null {
+  let sx = 0, sy = 0, shared = 0, total = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i], b = ring[(i + 1) % ring.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (L < 0.5) continue;
+    const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, m: P2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const near = (party.get(`${Math.floor(m[0] / 10)}_${Math.floor(m[1] / 10)}`) ?? []).some(([o, p, q]) => {
+      if (o === id) return false;
+      const dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy);
+      if (l < 0.5 || Math.abs((dx * ux + dy * uy) / l) < 0.95) return false; // parallel walls only
+      const k = Math.max(0, Math.min(1, ((m[0] - p[0]) * dx + (m[1] - p[1]) * dy) / (l * l)));
+      return Math.hypot(m[0] - p[0] - k * dx, m[1] - p[1] - k * dy) < 0.8;
+    });
+    total += L;
+    if (near) { shared += L; continue; }
+    // an axis, not a direction: average the doubled angle so opposite walls agree
+    const ang = 2 * Math.atan2(uy, ux);
+    sx += Math.cos(ang) * L; sy += Math.sin(ang) * L;
+  }
+  if (shared < 0.2 * total || Math.hypot(sx, sy) < 1e-6) return null;
+  const ang = Math.atan2(sy, sx) / 2;
+  return [Math.cos(ang), Math.sin(ang)];
+}
+
 let osmCount = 0;
 // styled regions: OSM roof:colour / roof:material, building:colour / building:material per footprint or building part
 // tall towers (TV towers…): LoD2 has only a stump, OSM often has the whole shape as building:parts with min_height
@@ -842,6 +1059,7 @@ for (const el of osm.elements) {
   if (el.type === "node" && t.natural === "tree") {
     if (LOD2) continue; // the surface model's crowns include them
     const p = toEnu(el.lon, el.lat);
+    if (inventory.length && inInventory([p[0], p[1]])) continue; // bxl: the inventory has this tree
     if (OSM_MESH) { trees.push(osmTreeCrown(t, p[0], p[1])); mappedTrees.push([p[0], p[1]]); continue; } // size, species from tags
     trees.push([p[0], p[1], 3, 6]); continue;
   }
@@ -875,9 +1093,9 @@ for (const el of osm.elements) {
   if (LOD2) continue; // the buildings are LoD2 meshes: OSM footprints only carry their looks
   const c: P2 = [ring.reduce((a, p) => a + p[0], 0) / ring.length, ring.reduce((a, p) => a + p[1], 0) / ring.length];
   if (covered(c)) continue;
-  // ZG3D: a perimeter block's centre lies in its courtyard; count it covered when a third of the points
+  // ZG3D, UrbIS: a perimeter block's centre lies in its courtyard; count it covered when a third of the points
   // inside its outline (a 3 m grid, at most ~100) stand on surveyed footprints
-  if (region.sources === "zg3d") {
+  if (region.sources === "zg3d" || region.sources === "bxl") {
     const xs = ring.map((p) => p[0]), ys = ring.map((p) => p[1]);
     const st = Math.max(3, Math.sqrt(((Math.max(...xs) - Math.min(...xs)) * (Math.max(...ys) - Math.min(...ys))) / 100));
     let ins = 0, cov = 0;
@@ -888,9 +1106,17 @@ for (const el of osm.elements) {
   }
   const levels = parseFloat(t["building:levels"]);
   let h = parseFloat(t.height) || (levels ? levels * FLOOR + 1 : 0);
+  if (!h && OSM_PRESET?.osmLevels) h = guessLevels(t.building ?? "yes", Math.abs(area2(ring))) * FLOOR + 1;
   if (!h) h = Math.abs(area2(ring)) > 1500 ? 14 : ["house", "garage", "shed", "kiosk"].includes(t.building) ? 5 : 13;
+  if (OSM_PRESET?.osmRoofs) {
+    const tower = /^(tower|communications_tower)$/.test(t.man_made ?? "") && parseFloat(t.height) >= 60; // built below
+    const ps = OSM_PRESET.osmParts && !tower ? partMeshes(ring, t) : null;
+    if (ps) { meshes.push(...ps); partBuildings++; } else meshes.push(osmRoofMesh(ring, h, t, !t.height, el.id));
+    osmCount++;
+    continue;
+  }
   if (OSM_MESH) {
-    meshes.push(osmMesh(ring, h, t, !t.height));
+    meshes.push(osmMesh(ring, h, t, !t.height, TOWN_ROOFS && el.type === "way" ? ridgeAxis(ring, el.id) : null));
     osmCount++;
     continue;
   }
@@ -906,6 +1132,7 @@ if (fountains.length) {
   console.log(`  fountains: ${fountains.length}, ${n0 - trees.length} crown(s) on them dropped`);
 }
 console.log(`  osm buildings (outside municipal layer): ${osmCount}`);
+if (OSM_PRESET?.osmRoofs) console.log(`  osm roofs: ${Object.entries(roofStats).map(([k, v]) => `${v} ${k}`).join(", ")}; ${partBuildings} buildings from building:parts`);
 if (looks.length) console.log(`  osm roof/wall looks: ${looks.length}`);
 // the smallest OSM footprint (a building:part before its building) holding a LoD2 building's centre, per attribute; 50 m grid
 looks.sort((a, b) => a.area - b.area);
@@ -976,6 +1203,11 @@ for (const f of can.features) {
 }
 // 3c. No canopy layer (Zagreb, OSM-only regions): crowns for woods, parks, cemeteries, scrub, orchards and tree
 // rows come from OSM land cover (greenery.ts), clear of buildings, roads, water and the trees OSM maps one by one.
+if (inventory.length) {
+  pushAll(trees, inventoryCrowns);
+  pushAll(mappedTrees, inventory);
+  console.log(`  bxl street trees: ${inventory.length}`);
+}
 if (OSM_MESH) {
   // natural=tree_row is in neither osm.json nor ground.json: cut once from the region's extract
   const rowsFile = join(DERIVED, name, "tree-rows.json");

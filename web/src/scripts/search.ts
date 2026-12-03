@@ -1,5 +1,5 @@
 /**
- * Find a street or a place by name (places.ts `effects.search`; the index is export.ts exportSearch's: [name, kind
+ * Find a street or a place by name (Region `effects.search`; the index is export.ts exportSearch's: [name, kind
  * (0 street, 1 settlement or district, 2 place), x, y (global art px), what it is]). A box in the top left corner,
  * "/" focuses it; typing lists the best matches (Polish letters optional: "zamek zupny" finds "Zamek Żupny"), arrows
  * and Enter or a click go there. Every word typed must start a word of the name, or for a word of three letters or

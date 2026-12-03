@@ -4,7 +4,8 @@
  * Not real trips, but they behave: each vehicle keeps a safe gap to the one ahead in its lane,
  * takes turns at junctions (approaches alternate like lights), slows for turns, and its cruising
  * speed drifts so traffic flows unevenly. Lanes come from the same widths the ground was drawn
- * with, so vehicles stay on the asphalt. Hidden where the road is behind buildings or trees.
+ * with, so vehicles stay on the asphalt. Under trees and behind houses the foreground layer (foreground.ts) is drawn
+ * back over them; under bridges they fade out.
  *
  * Only the roads in and around the view are populated (a whole region has far too many roads for one
  * fixed fleet): twice a second (sim time, so film renders stay deterministic) vehicles that left that zone
@@ -14,7 +15,7 @@
  * ahead waits behind it, and one doesn't cross the tracks where a tram is about to pass (trams run on a
  * timetable, so where they will be in a few seconds is known). Trams never wait for cars.
  *
- * Regions with `life` (places.ts) can have detailed vehicles (body and cabin, windows, lights, shadows cast like
+ * Regions with `life` (regions/<id>/region.ts) can have detailed vehicles (body and cabin, windows, lights, shadows cast like
  * the render's) and coach parks: rows of parked coaches, and coaches that drive to a park (at each junction the
  * way that brings them nearer, by distances found once over the road graph) and from it out to a main road.
  */
