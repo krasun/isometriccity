@@ -2,9 +2,9 @@
  * Social clip: a smooth, deterministic camera flight over the live viewer, rendered frame by frame
  * (no screen recording, so no dropped frames) and encoded with ffmpeg.
  *
- *   npx tsx src/film.ts [url] [out.mp4] [--city tel-aviv-yafo] [--film <FILMS key, default: the city>] [--fps 60] [--size 1080 | WxH] [--seconds 14] [--blur 1] [--grain 5] [--preview]
+ *   npx tsx src/film.ts [url] [out.mp4] [--city tel-aviv-yafo] [--film <name in the region's shots.ts, default: the city>] [--fps 60] [--size 1080 | WxH] [--seconds 14] [--blur 1] [--grain 5] [--preview]
  *
- * - --city picks the shot list (FILMS) and the title; the clip opens /<city> on the site. --film <name> picks
+ * - --city picks the shot list (FILMS in regions/<region>/shots.ts) and the title; the clip opens /<city> on the site. --film <name> picks
  *   another shot list of that city (e.g. --city zagreb --film zagreb-launch).
  *
  * - The camera follows a Catmull-Rom spline through SHOTS in (x, y, ln scale), resting at each pose
@@ -20,8 +20,9 @@
 import { spawn } from "node:child_process";
 import { chromium } from "playwright-core";
 import { llhToPixel, useRegion } from "./camera.ts";
-import { CHROME, CHROME_ARGS, siteUrl } from "./paths.ts";
+import { CHROME, CHROME_ARGS, regionModule, siteUrl } from "./paths.ts";
 import { CITIES, DEFAULT_CITY, REGIONS } from "./places.ts";
+import type { Film, Shot } from "./region.ts";
 
 const args = process.argv.slice(2);
 const flag = (name: string, def: number) => { const i = args.indexOf(`--${name}`); return i >= 0 ? Number(args[i + 1]) : def; };
@@ -43,115 +44,11 @@ const DPR = preview ? 1 : 2;               // capture at 2x, downscale to the ou
 const BLUR = preview ? 1 : flag("blur", 1);  // optional motion blur: max sub-frames per output frame (1, 2, 4, 8)
 const GRAIN = preview ? 0 : flag("grain", 5); // film grain strength (ffmpeg noise, 0 = off)
 
-/**
- * Camera keyframes: lat/lon (or global art px) + scale (output px per art px; 1 = native detail)
- * + hold (seconds the camera rests there, gently drifting in; omitted = fly through without stopping)
- * + out (how far the move into this shot zooms out on the way, in ln scale; default the film's moveZoomOut)
- * + title (the city name shows over this pose; default the last pose).
- */
-type Shot = { at: [number, number]; px?: boolean; scale: number; hold?: number; note: string; out?: number; title?: true };
-/**
- * Per city: the shots, and the shot whose hold an airliner crosses (none: no plane placed). Options:
- * - settle: the camera comes to rest exactly on each pose (no overshoot where the route turns back) and every
- *   pose starts at its own framing (the slow push-in of a hold eases back out during the next move);
- * - moveZoomOut: every move zooms out by this much (ln scale) half-way and back in, so flights read calmer;
- * - loop: the clip ends by flying back to the first pose, its last frame one step before the first (seamless
- *   on X, which loops videos); the title fades out again before the return.
- */
-/** `groundH`: the shots' ground height (ellipsoid m) when the city lies off the region's typical one (Kraków in the Wieliczka region) */
-type Film = { shots: Shot[]; planeShot?: number; settle?: true; moveZoomOut?: number; loop?: true; groundH?: number };
-const FILMS: Record<string, Film> = {
-  "tel-aviv-yafo": { planeShot: 2, shots: [
-  { at: [32.0988, 34.7990], scale: 0.62, hold: 1.1, note: "Yarkon Park: the river bends, jacarandas, flame trees" },
-  { at: [10050, -4400], px: true, scale: 0.95, hold: 1.0, note: "Namir Rd crossing the Yarkon: traffic on the bridge and the Rokach junction" },
-  { at: [32.0950, 34.7760], scale: 0.26, hold: 0.8, note: "wide: the river mouth, Tel Aviv Port, the sea (airliner passes)" },
-  { at: [32.0860, 34.7690], scale: 0.34, note: "down the coast: marina, hotel towers" },
-  { at: [32.0795, 34.7672], scale: 0.85, hold: 1.9, note: "Gordon/Frishman beach: surf, sand, cars on the promenade" },
-  ] },
-  // a short clip for X (--seconds 8)
-  stuttgart: { shots: [
-    { at: [48.7845, 9.1830], scale: 0.7, hold: 1.5, note: "Hauptbahnhof: the Bonatz building, trains in the tracks, the S21 site" },
-    { at: [48.7950, 9.2050], scale: 0.3, note: "wide: Schlossgarten and Rosensteinpark down to the Neckar" },
-    { at: [48.8000, 9.2105], scale: 0.6, hold: 1.4, note: "the Neckar: König-Karls-Brücke, the rail bridge, Rosensteinpark, Leuze baths" },
-    { at: [48.7965, 9.2230], scale: 0.3, note: "wide: up the river to Bad Cannstatt" },
-    { at: [48.7922, 9.2320], scale: 0.6, hold: 2.0, note: "the Neckarpark: the stadium and its pitches (title)" },
-  ] },
-  // the clip (video/zagreb.mp4, the README GIF; --city zagreb --seconds 12): Glavni kolodvor, the HNK, Jarun, the city.
-  // Landmarks are in art px at their own height (pipeline/.scratch/landmark-px*.ts)
-  zagreb: { settle: true, moveZoomOut: 0.4, shots: [
-    { at: [-1415, 1892], px: true, scale: 0.6, hold: 1.3, note: "Glavni kolodvor, King Tomislav Square and the Art Pavilion" },
-    { at: [-2768, -277], px: true, scale: 0.85, hold: 1.2, note: "the Croatian National Theatre (HNK)" },
-    { at: [-12182, 1050], px: true, scale: 0.09, note: "wide: over Trešnjevka towards the lake" },
-    { at: [-21596, 2377], px: true, scale: 0.12, hold: 1.4, out: 0, note: "Jarun: the whole lake, its islands and the regatta course" },
-    { at: [45.8000, 15.9750], scale: 0.042, hold: 2.6, out: 0, title: true, note: "the city from the Sava to the foot of Medvednica (title)" },
-  ] },
-  // the launch clip (--city zagreb --film zagreb-launch --seconds 26), a loop: Gornji grad, Kaptol, Glavni kolodvor, the HNK, Jarun, the city with the
-  // title, then back to St Mark's. Landmarks are in art px at their own height (the old town stands ~40 m above
-  // groundH; pipeline/.scratch/landmark-px*.ts).
-  "zagreb-launch": { settle: true, moveZoomOut: 0.4, loop: true, shots: [
-    { at: [-227, -1888], px: true, scale: 0.95, hold: 1.5, note: "St Mark's Church: the tiled roof with the two coats of arms" },
-    { at: [1024, -651], px: true, scale: 0.85, hold: 1.3, note: "Zagreb Cathedral on Kaptol: the two spires" },
-    { at: [-1415, 1892], px: true, scale: 0.6, hold: 1.3, note: "Glavni kolodvor, King Tomislav Square and the Art Pavilion" },
-    { at: [-2768, -277], px: true, scale: 0.85, hold: 1.2, note: "the Croatian National Theatre (HNK)" },
-    { at: [-12182, 1050], px: true, scale: 0.09, note: "wide: over Trešnjevka towards the lake" },
-    { at: [-21596, 2377], px: true, scale: 0.12, hold: 1.4, out: 0, note: "Jarun: the whole lake, its islands and the regatta course" },
-    { at: [45.8000, 15.9750], scale: 0.042, hold: 2.6, out: 0, title: true, note: "the city from the Sava to the foot of Medvednica (title)" },
-  ] },
-  // the README clip (--city wieliczka --seconds 12): the Rynek, the castle, the mine's shafts, the graduation tower, the town
-  wieliczka: { settle: true, moveZoomOut: 0.4, shots: [
-    { at: [49.9821, 20.0603], scale: 0.85, hold: 1.4, note: "Rynek Górny: pigeons on the square, Szyb Regis behind it" },
-    { at: [49.9840, 20.0589], scale: 0.85, hold: 1.2, note: "the salt works castle (Zamek Żupny) and its tower" },
-    { at: [49.9836, 20.0550], scale: 0.7, hold: 1.3, note: "Szyb Daniłowicza, the mine's entrance, coaches in their parks" },
-    { at: [49.98445, 20.0521], scale: 0.7, hold: 1.2, note: "the graduation tower (tężnia) and its lookout" },
-    { at: [49.9825, 20.0585], scale: 0.12, hold: 2.4, out: 0, title: true, note: "the town on its hills (title)" },
-  ] },
-  // the README clip (--city krakow --seconds 12): Rynek Główny, the Barbican, Kazimierz, the Vistula, the Old Town
-  krakow: { settle: true, moveZoomOut: 0.4, groundH: 248, shots: [ // the Old Town ~208 m a.s.l. + geoid
-    { at: [50.0611, 19.9363], scale: 0.8, hold: 1.4, note: "Rynek Główny: the Cloth Hall, the Town Hall Tower, pigeons, dorożki on their round" },
-    { at: [50.0655, 19.9417], scale: 0.8, hold: 1.2, note: "the Planty by the Barbican" },
-    { at: [50.0515, 19.9446], scale: 0.7, hold: 1.2, note: "Kazimierz: Plac Nowy and its trams" },
-    { at: [50.0471, 19.9467], scale: 0.6, hold: 1.4, note: "the Vistula: the Bernatek footbridge to Podgórze" },
-    { at: [50.0585, 19.9365], scale: 0.12, hold: 2.4, out: 0, title: true, note: "the Old Town in its Planty ring, the Vistula (title)" },
-  ] },
-  // the clip (--city tbilisi --seconds 9): the sulphur baths under Narikala, the Bridge of Peace and Rike Park,
-  // Freedom Square, the city. Poses are art px of the search index (on the ground at each
-  // place's own height: the old town lies well off groundH)
-  tbilisi: { settle: true, moveZoomOut: 0.4, shots: [
-    { at: [2650, 330], px: true, scale: 0.55, hold: 1.2, note: "Abanotubani: the sulphur baths under Narikala fortress" },
-    { at: [2450, -1000], px: true, scale: 0.65, hold: 1.0, note: "the Bridge of Peace over the Mtkvari, Rike Park" },
-    { at: [0, -1310], px: true, scale: 0.75, hold: 1.0, note: "Freedom Square: the St George column, the start of Rustaveli Avenue" },
-    { at: [900, -2500], px: true, scale: 0.08, hold: 2.0, out: 0, title: true, note: "the city along the Mtkvari, Mtatsminda above it (title)" },
-  ] },
-  // the README clip (--city munich --seconds 12): the test patch (marienplatz) until the city is rendered
-  munich: { settle: true, moveZoomOut: 0.4, shots: [
-    { at: [48.13730, 11.57560], scale: 0.85, hold: 1.4, note: "Marienplatz: the Neues Rathaus and its tower, the Mariensäule, pigeons" },
-    { at: [48.13860, 11.57360], scale: 0.8, hold: 1.2, note: "the Frauenkirche and its two domed towers" },
-    { at: [48.13530, 11.57620], scale: 0.75, hold: 1.2, note: "Viktualienmarkt: the stalls and the maypole" },
-    { at: [48.13920, 11.56610], scale: 0.7, hold: 1.2, note: "Karlsplatz (Stachus): the fountain, trams round the square" },
-    { at: [48.13800, 11.57500], scale: 0.15, hold: 2.4, out: 0, title: true, note: "the Altstadt (title)" },
-  ] },
-  // the README clip (--city brussels --seconds 12): the Grand-Place, the Mont des Arts, the Cinquantenaire, the Atomium, the
-  // region. Landmarks in art px at their own ground height (the terrain from ground/height.bin: the upper town and
-  // Heysel stand 10–55 m above groundH)
-  brussels: { settle: true, moveZoomOut: 0.4, shots: [
-    { at: [6, -188], px: true, scale: 0.85, hold: 1.4, note: "the Grand-Place: the Town Hall and the guild houses round the square" },
-    { at: [1157, -700], px: true, scale: 0.7, hold: 1.2, note: "the Mont des Arts: the gardens climbing to the upper town" },
-    { at: [6868, -7043], px: true, scale: 0.5, hold: 1.3, note: "the Cinquantenaire: the arcade, the park, Avenue de Tervueren's street trees" },
-    { at: [50.8700, 4.3700], scale: 0.1, note: "wide: across the city to the north-west" },
-    { at: [-21208, -3381], px: true, scale: 0.6, hold: 1.3, out: 0, note: "the Atomium and Heysel" },
-    { at: [50.8450, 4.3600], scale: 0.04, hold: 2.4, out: 0, title: true, note: "the Brussels-Capital Region, its 19 communes (title)" },
-  ] },
-  // before/after: the same path rendered from production and from the dev cache (--city stuttgart --film stuttgart-before-after)
-  "stuttgart-before-after": { shots: [
-    { at: [48.7792, 9.1812], scale: 0.62, hold: 5.0, note: "Schlossplatz: Neues Schloss, Königsbau, Kunstgebäude, Landtag, Staatstheater" },
-    { at: [2040, 0], px: true, scale: 0.62, hold: 5.0, note: "Hauptbahnhof: the Bonatz building, the tracks, the S21 site" },
-    { at: [48.7950, 9.1960], scale: 0.3, note: "wide: through the Schlossgarten and Rosensteinpark" },
-    { at: [48.8050, 9.2045], scale: 0.55, hold: 5.0, note: "the Wilhelma (title)" },
-  ] },
-};
 const FILM_NAME = (() => { const i = args.indexOf("--film"); return i >= 0 ? args[i + 1] : SLUG; })();
+// the shots of the city's region (regions/<id>/shots.ts FILMS: by city slug, or by name with --film)
+const FILMS = (await regionModule<{ FILMS?: Record<string, Film> }>(CITY.region, "shots.ts"))?.FILMS ?? {};
 const FILM = FILMS[FILM_NAME];
-if (!FILM) throw new Error(`no shots for ${FILM_NAME} (FILMS in film.ts)`);
+if (!FILM) throw new Error(`no shots for ${FILM_NAME} (FILMS in regions/${CITY.region}/shots.ts)`);
 // a loop ends on (one frame before) the first pose: it is appended as a pose without a hold
 const SHOTS: Shot[] = FILM.loop ? [...FILM.shots, { ...FILM.shots[0], hold: 0, out: 0, title: undefined }] : FILM.shots;
 const HOLD_ZOOM = 0.035;  // ln-scale drift during each hold (a slow push in, so poses never freeze)

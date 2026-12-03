@@ -1,6 +1,7 @@
 ---
 /** / : every city as a card (its opening view, its makers and its data sources), A to Z, with a search; a card opens /<city-slug>. */
-import { CITIES, REGIONS } from "../../../pipeline/src/places.ts";
+import { CITIES, REGIONS, citySite, type Link } from "../../../pipeline/src/places.ts";
+import { DEM, OSM } from "../../../pipeline/src/region.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { HOSTING } from "../../../pipeline/src/hosting.ts";
 import { cityAuthors } from "../authors.ts";
@@ -20,29 +21,9 @@ async function loadWorld(region: string): Promise<World> {
   } catch { return {}; }
 }
 
-// PROTOTYPE: makers and source links per region, as in the map footer (web/src/scripts/map.ts)
-type Link = { text: string; href?: string };
-/** a city's makers (web/src/authors.ts), each linking to their author page */
+// makers (web/src/authors.ts) and source links (regions/<id>/region.ts `site`), as in the map footer
+/** a city's makers, each linking to their author page */
 const makers = (city: string): Link[] => cityAuthors(city).map((a) => ({ text: a.name, href: `/authors/${a.slug}` }));
-const OSM: Link = { text: "© OpenStreetMap contributors", href: "https://www.openstreetmap.org/copyright" };
-const DEM: Link = { text: "Copernicus DEM © DLR, Airbus DS" };
-// GUGiK (PZGiK material, CC BY 4.0) requires its notice wherever the map is published
-const GUGIK: Link = { text: "Opracowano na podstawie materiałów państwowego zasobu geodezyjnego i kartograficznego (GUGiK, CC BY 4.0)", href: "https://www.geoportal.gov.pl/" };
-const SOURCES: Record<string, Link[]> = {
-  "israel-center": [OSM, { text: "Tel Aviv-Yafo Municipality", href: "https://opendatasource.tel-aviv.gov.il/" }, DEM],
-  stuttgart: [OSM, { text: "LGL Baden-Württemberg, dl-de/by-2-0 (verändert)", href: "https://www.lgl-bw.de" },
-    { text: "Datengrundlage: MLR (2025), Datenlizenz Deutschland – Namensnennung – Version 2.0 (verändert)", href: "https://mlr.baden-wuerttemberg.de" }, DEM],
-  zagreb: [OSM, { text: "Grad Zagreb, ZG3D 2022 (7. 5. 2025., Otvorena dozvola, izmijenjeno)", href: "https://data.zagreb.hr/dataset/zg3d-2022-3d-model-gz" }, DEM],
-  wieliczka: [OSM, GUGIK, DEM,
-    { text: "Salt mine: plan by W. Hondius, 1645 (public domain)", href: "https://commons.wikimedia.org/wiki/File:Wieliczka_Salt_Mines_2.jpg" }],
-  "tbilisi-north": [OSM, DEM],
-  munich: [OSM, { text: "Bayerische Vermessungsverwaltung – www.geodaten.bayern.de, CC BY 4.0 (verändert)", href: "https://www.geodaten.bayern.de" }, DEM],
-  brussels: [OSM, { text: "Buildings: UrbIS 3D, Paradigm (CC0)", href: "https://datastore.brussels/web/data/dataset/e9ec2aa4-cffd-11ee-bccc-00090ffe0001" },
-    { text: "Street trees: Bruxelles Mobilité (CC0)", href: "https://data.mobility.brussels/fr/info/trees/" }, DEM],
-};
-/** cities whose card lists other sources than their region's (Kraków's view has no salt mine) */
-const CITY_SOURCES: Record<string, Link[]> = { krakow: [OSM, GUGIK, DEM] };
-const PAINTED: Record<string, boolean> = { "israel-center": true, stuttgart: false, zagreb: true, wieliczka: false, "tbilisi-north": false, munich: false, brussels: false };
 
 const worlds = Object.fromEntries(await Promise.all(
   [...new Set(Object.values(CITIES).map((c) => c.region))].map(async (r) => [r, await loadWorld(r)] as const)));
@@ -56,7 +37,7 @@ const cards = [...Object.entries(CITIES).map(([slug, c]) => {
   return {
     slug, title: c.title, country: region.country, href: `/${slug}`,
     image: pv ? `${tilesOrigin}/regions/${c.region}/${pv.file}` : `/og/${slug}.jpg`, lqip: pv?.lqip,
-    people: makers(slug), sources: CITY_SOURCES[slug] ?? SOURCES[c.region] ?? [OSM, DEM], painted: PAINTED[c.region] ?? true,
+    people: makers(slug), sources: citySite(slug).sources, painted: citySite(slug).painted,
   };
 }), ...EXTERNAL.map((c) => ({ ...c, external: true }))] as { href: string; external?: boolean; slug: string; title: string; country: string;
   image: string; lqip?: string; people: Link[]; sources: Link[]; painted: boolean }[];

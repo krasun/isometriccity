@@ -21,7 +21,8 @@ import { parseArgs } from "node:util";
 import sharp, { type OverlayOptions } from "sharp";
 import { AREAS, openArea } from "./areas.ts";
 import { CAMERA, llhToPixel } from "./camera.ts";
-import { DERIVED, PIPELINE, readJson, writeAtomic } from "./paths.ts";
+import { DERIVED, PIPELINE, readJson, regionModule, writeAtomic } from "./paths.ts";
+import type { Facade, PaintLocal } from "./region.ts";
 import { groundPixel, seaH, readHeights } from "./heights.ts";
 import { areaPois } from "./pois.ts";
 import { applyRegistration, register } from "./register.ts";
@@ -33,7 +34,6 @@ const FEATHER = 64;
 const STYLE = join(PIPELINE, "style", "reference.png");
 /** --look simple: a crop of the procedural Stuttgart render (flat fills, outlines, low-poly trees). */
 const STYLE_SIMPLE = join(PIPELINE, "style", "reference-simple.png");
-const TREES = join(PIPELINE, "style", "trees.png"); // species sheet (painted once with Codex)
 const SEA = join(PIPELINE, "style", "sea.png");
 /** Minimum edge-map correlation between render and painted window (pilot range 0.58–0.90). */
 const MIN_MATCH = 0.45;
@@ -89,109 +89,6 @@ const SIMPLE_GROUND = `draw each as one clean flat colour \
 markings that matter (lanes, crosswalks, aircraft stand and taxiway lines). No vehicles in driving lanes, \
 no aircraft anywhere (the map animates traffic and planes); parked cars only in car parks`;
 
-/** What differs per region in the prompt (and the tree species sheet). */
-interface Local {
-  ground: string; country: string; render: string; treesOf: string; treeHint: string; materials: string; trees: string;
-  /**
-   * Refuse paintings with invented roofs or far busier than the render (inventedRoofs, inventedStructure), and
-   * leave the window unpainted after 3 tries. Thresholds tuned on Zagreb's render; other regions opt in after
-   * checking them on their own paintings.
-   */
-  inventionChecks?: boolean;
-}
-const LOCAL: Record<string, Local> = {
-  "israel-center": {
-    ground: "Streets, squares, parks, beach and sea",
-    country: "Israel",
-    render: `The layout is exact; the colours are flat \
-placeholders (grey = asphalt with lane markings, pale = pavement/plaza, green = grass/park, sand = beach, \
-blue = water, brown dashes = rail, terracotta = bike path) and the window patterns are schematic hints. \
-Tree crowns are colour-coded by species (see image 4): dark green = ficus, light green = tipuana, \
-lilac = jacaranda in bloom, red-orange = flame tree, grey-green = olive, dark teal = Aleppo pine, \
-blue-green tall = eucalyptus, small crown on a thin brown trunk = date palm (shorter) or Washingtonia fan palm (taller).`,
-    treesOf: "Tel Aviv",
-    treeHint: " (palms as star-shaped frond crowns with a visible trunk)",
-    materials: `Draw believable Tel Aviv \
-materials: white/cream plaster Bauhaus blocks with rounded balconies, stone public buildings, glass towers, \
-real window grids, balconies, shutters, rooftop solar heaters and AC units. Tall towers stay tall.`,
-    trees: TREES,
-  },
-  stuttgart: {
-    ground: "Streets, squares, parks, vineyards, rail yards, airport aprons and the river",
-    country: "Germany",
-    render: `The layout and every roof shape are exact (real \
-pitched, hipped and flat roofs from the city's 3D building data); the colours and window patterns are stylised hints \
-(grey = asphalt with lane markings, pale = pavement/plaza, green = grass/park, olive with fine stripes = vineyard, \
-blue = water, brown lines = rail, terracotta = bike path). Tree crowns are colour-coded by species (see image 4): \
-yellow-green = plane tree, lime or maple, dark green = horse chestnut, oak or beech, pale yellow-green small = birch, \
-pink = ornamental cherry in bloom, dark blue-green narrow = spruce.`,
-    treesOf: "Stuttgart",
-    treeHint: " (broad rounded deciduous crowns in late-spring green, spruces as narrow dark cones)",
-    materials: `Draw believable Stuttgart \
-materials: yellow-beige and red sandstone (Schlossplatz palaces, churches, public buildings), pale plaster \
-Gründerzeit and post-war blocks, red and brown clay-tile pitched roofs, grey slate, green copper on churches and \
-palaces, glass and concrete offices, dormers, chimneys, real window grids, solar panels where the render shows them. \
-Tall towers stay tall.`,
-    trees: join(PIPELINE, "style", "trees-stuttgart.png"),
-  },
-  zagreb: {
-    ground: "Streets, squares, the market, parks and tram tracks",
-    country: "Croatia",
-    render: `The layout and every roof shape are exact (real \
-pitched, hipped and flat roofs from the city's 3D building data); the colours and window patterns are a stylised draft \
-of the real ones (ochre, yellow, cream and pastel plaster, red-brown tile, green copper). Grey = asphalt, pale = \
-pavement/plaza, green = grass/park, brown lines = tram tracks, the rows of red discs = the red market umbrellas of Dolac. \
-Tree crowns are round deciduous crowns.`,
-    treesOf: "Zagreb",
-    treeHint: " (broad rounded deciduous crowns: plane trees, horse chestnuts, limes, in summer green)",
-    materials: `Draw believable Zagreb \
-materials: Austro-Hungarian blocks in ochre, Maria-Theresa yellow, cream, salmon and pastel plaster with cornices and \
-tall windows, red and brown clay-tile roofs with dormers and chimneys, green copper on churches and public buildings. \
-Keep every building's colour from image 1, and draw a church, tower or market only where image 1 shows one. Woods, \
-parks, fields and water stay exactly that: never add buildings, streets or squares where image 1 shows trees, grass or \
-water. Tall towers stay tall. Draw no trains, trams or buses anywhere (they are animated on top of the map): leave rail \
-and tram tracks empty.`,
-    trees: join(PIPELINE, "style", "trees-stuttgart.png"),
-    inventionChecks: true,
-  },
-  // Wieliczka is drawn procedurally (look: "styled"): nothing of it is painted. This prompt is only for an optional
-  // painted A/B test of a few windows, like Stuttgart's.
-  wieliczka: {
-    ground: "Streets, squares, parks, fields, rail and streams",
-    country: "Poland",
-    render: `The layout and every roof shape are exact (real \
-pitched, hipped and flat roofs from Poland's national 3D building models) and the roof colours come from the aerial \
-photo; the walls' colours and window patterns are stylised hints (grey = asphalt with lane markings, pale = pavement/plaza, \
-green = grass/park, beige-yellow = fields, blue = water, brown lines = rail). Tree crowns are rounded deciduous crowns \
-(oak, lime, maple, birch) and dark narrow cones (spruce, pine), as in image 4.`,
-    treesOf: "Central European",
-    treeHint: " (broad rounded deciduous crowns in late-spring green, spruces and pines as narrow dark cones)",
-    materials: `Draw believable Wieliczka \
-(a small historic salt-mining town near Kraków) materials: plastered houses in white, cream, yellow and pastel tones, \
-red and brown clay-tile or sheet-metal pitched roofs, grey sheet and tar roofs, the salt mine's historic shaft houses and \
-the medieval castle in plaster and stone, churches with copper or shingle roofs, 1970s–80s blocks of flats, real window \
-grids, chimneys, dormers, solar panels where the render shows them.`,
-    trees: join(PIPELINE, "style", "trees-stuttgart.png"),
-  },
-  // Munich is drawn procedurally (look: "styled"); the Oktoberfest and the old town are landmark.ts overviews laid on it
-  // (pipeline/landmarks/README.md). This prompt paints windows instead (e.g. over such a guide, --guide) if wanted.
-  munich: {
-    ground: "Streets, squares, parks, the Isar and rail yards",
-    country: "Germany",
-    render: `The layout and every roof shape are exact (real \
-pitched, hipped and flat roofs from Bavaria's 3D building data); the colours and window patterns are stylised hints \
-(grey = asphalt with lane markings, pale = pavement/plaza, green = grass/park, blue = water, brown lines = rail, \
-terracotta = bike path). Tree crowns are rounded deciduous crowns (lime, maple, plane, horse chestnut, beech), \
-pink = ornamental cherry in bloom, dark narrow cones = spruce.`,
-    treesOf: "Munich",
-    treeHint: " (broad rounded deciduous crowns in late-spring green, spruces as narrow dark cones)",
-    materials: `Draw believable Munich \
-materials: pale plaster Gründerzeit and post-war blocks in cream, ochre and pastel tones, red and brown clay-tile \
-pitched roofs, grey sheet and slate, green copper on churches and palaces, brick of the Frauenkirche, glass and \
-concrete offices, dormers, chimneys, real window grids, solar panels where the render shows them. Tall towers stay tall.`,
-    trees: join(PIPELINE, "style", "trees-stuttgart.png"),
-  },
-};
 
 /** Optional image 5: a real orthophoto draped onto the same view (aerial.ts). */
 const AERIAL_IMAGE = `5. aerial.png: a real aerial photo of the same place, draped onto the SAME camera view and pixel-aligned \
@@ -227,30 +124,6 @@ noise; cars only parked along kerbs.
 keep every one where it is, at its width, with its kerbs, lanes, turning loops and outlines. Never move, narrow, \
 straighten or redraw them to follow the photo, and never cover them with photo objects.
 `;
-
-/**
- * Facades the render can't know (no OSM colour/material, invisible from above): named in the prompt when the
- * building's footprint centre (OSM) falls inside the window.
- */
-const FACADES: Array<{ region: string; name: string; lat: number; lon: number; facade: string }> = [
-  {
-    region: "stuttgart", name: "Stadtbibliothek am Mailänder Platz", lat: 48.79016, lon: 9.18312,
-    facade: "a plain cube; all four facades are pale grey-white concrete with a strict grid of identical small square \
-glass-block windows, no balconies, no colour",
-  },
-  {
-    region: "munich", name: "Neues Rathaus on Marienplatz", lat: 48.13753, lon: 11.57584,
-    facade: "a neo-Gothic town hall of dark grey-brown limestone and brick, NOT glass: pointed-arch windows with \
-stone tracery, rows of small spires, pinnacles and statues along the eaves, oriels, a tall richly carved tower on the \
-square, steep dark grey slate roofs with green copper details",
-  },
-  {
-    region: "munich", name: "Frauenkirche", lat: 48.13864, lon: 11.57327,
-    facade: "a huge late-Gothic church of plain red-brown brick with tall narrow pointed windows, one steep red-brown \
-tile roof over the whole nave, and two tall square brick towers at the west end, each topped by a green copper \
-onion-shaped dome",
-  },
-];
 
 const CONTINUATION = `- The strip(s) along the {edges} edge(s) of image 1 are ALREADY-PAINTED neighbouring artwork. \
 Reproduce them unchanged and continue the same palette and detail seamlessly into the rest.
@@ -308,8 +181,11 @@ const areaName = positionals[0] ?? "tlv-core";
 const base = join(DERIVED, areaName);
 const manifest = readJson(join(base, "manifest.json"));
 const AREA = openArea(areaName), title = AREA.title;
-const local = LOCAL[AREA.region];
-if (!local) throw new Error(`paint: no prompt for region ${AREA.region} (LOCAL in paint.ts)`);
+// what differs per region in the prompt, the tree species sheet (pipeline/style/, painted once with Codex) and the
+// facades the render can't know: regions/<id>/paint.ts
+const PAINT = await regionModule<{ LOCAL: PaintLocal; FACADES?: Facade[] }>(AREA.region, "paint.ts");
+if (!PAINT?.LOCAL) throw new Error(`paint: no prompt for region ${AREA.region} (LOCAL in regions/${AREA.region}/paint.ts)`);
+const local = { ...PAINT.LOCAL, trees: join(PIPELINE, "style", PAINT.LOCAL.trees) }, FACADES = PAINT.FACADES ?? [];
 const OLDER = args.older ? new Date(args.older).getTime() : 0;
 const mtime = (f: string) => (existsSync(f) ? statSync(f).mtimeMs : 0);
 /** painted in the current style (with --older, windows painted before the cut-off don't count) */
@@ -653,8 +529,8 @@ async function dropDarkWindows(wins: Array<[number, number]>) {
 const MAX_USES = 12;
 
 async function facadeNotes(i: number, j: number) {
-  const here = FACADES.filter((f) => f.region === AREA.region);
-  const pois = AREA.region === "israel-center" ? [] : await areaPois(areaName, AREA);
+  const here = FACADES;
+  const pois = local.pois === false ? [] : await areaPois(areaName, AREA);
   if (!here.length && !pois.length) return "";
   const ground = await windowGround(i * STRIDE, j * STRIDE);
   const at = (lat: number, lon: number) => {

@@ -1,0 +1,2 @@
+# one line per region: two branches that each add a region merge without a conflict
+regions/index.ts merge=union

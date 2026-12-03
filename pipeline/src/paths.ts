@@ -1,9 +1,18 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const PIPELINE = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const ROOT = join(PIPELINE, "..");
+/** One folder per region (pipeline/src/region.ts lists what is in it). */
+export const REGIONS_DIR = join(ROOT, "regions");
+/** A file of a region's folder (regions/<id>/<name>), or null when the region has none. */
+export const regionFile = (region: string, name: string) => { const f = join(REGIONS_DIR, region, name); return existsSync(f) ? f : null; };
+/** The module regions/<id>/<name> (areas.ts, shots.ts, paint.ts), or null when the region has none. */
+export async function regionModule<T>(region: string, name: string): Promise<T | null> {
+  const f = regionFile(region, name);
+  return f ? await import(pathToFileURL(f).href) as T : null;
+}
 export const DATA = process.env.DATA_DIR || join(ROOT, "data"); // override: test runs against a scratch copy
 export const RAW = join(DATA, "raw");
 export const DERIVED = join(DATA, "derived");

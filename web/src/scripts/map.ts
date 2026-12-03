@@ -14,7 +14,7 @@ import type { Clouds } from "./clouds.ts";
 import type { EdgeClouds } from "./edgeclouds.ts";
 import type { SearchItem } from "./search.ts";
 import { CAMERA, ecefToEnu, llhToEcef, llhToPixel, useRegion } from "../../../pipeline/src/camera.ts";
-import { CITIES, REGIONS } from "../../../pipeline/src/places.ts";
+import { CITIES, REGIONS, citySite } from "../../../pipeline/src/places.ts";
 declare const __TILES_ORIGIN__: string; // TILES_ORIGIN from .env, injected by astro.config.mjs
 
 interface World {
@@ -112,7 +112,7 @@ const viewer = OpenSeadragon({
   imageLoaderLimit: 8,
   // fetch the finer level only once it is really needed (~40% fewer bytes). Stuttgart: once the shown one would be
   // stretched past 1/0.6 = 1.2× in device pixels (0.8 stretched up to 1.6× and blurred its thin rails)
-  minPixelRatio: REGION === "stuttgart" ? 0.6 : 0.8,
+  minPixelRatio: REGIONS[REGION].minPixelRatio ?? 0.8,
   maxImageCacheCount: cacheTiles(),
   minZoomImageRatio: 0.01, // real limit is set on open: the whole metro
   maxZoomPixelRatio: 2.5,
@@ -317,7 +317,7 @@ function loadAnimations() {
     }
     if (roads.length && carriagesModule && life?.carriages)
       carriages = new carriagesModule.Carriages(world.enu2px, life.carriages.loop, life.carriages.count, roads, [Math.sin(heading), Math.cos(heading)]);
-    if (roads.length && REGION === "israel-center") { // Tel Aviv's feral parakeets roam over the streets' extent
+    if (roads.length && REGIONS[REGION].life?.parakeets) { // Tel Aviv's feral parakeets roam over the streets' extent
       const a = [Infinity, Infinity, -Infinity, -Infinity];
       for (const r of roads) for (let i = 0; i < r.s.length; i += 4) {
         a[0] = Math.min(a[0], r.s[i]); a[1] = Math.min(a[1], r.s[i + 1]); a[2] = Math.max(a[2], r.s[i]); a[3] = Math.max(a[3], r.s[i + 1]);
@@ -621,28 +621,11 @@ viewer.addOnceHandler("open", () => {
 // the licence credits always show (ODbL, the data licences, the reference photos, "Painted with AI"); the rest (code
 // link, makers, the public-domain mine plan) folds away until hover or a tap
 const creditLine = (cs: string[]) => cs.map((c, i) => `<span class="credit">${c}${i < cs.length - 1 ? " ·" : ""}</span>`).join(" ");
+const SITE = citySite(document.body.dataset.city ?? "");
 const licenceCredits = [
   `© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>`,
-  // the region's own data sources
-  ...(REGION === "stuttgart"
-    ? [`Datenquelle: <a href="https://www.lgl-bw.de">LGL</a>, <a href="https://www.govdata.de/dl-de/by-2-0">dl-de/by-2-0</a> (verändert)`,
-      `Feldfrüchte: Datengrundlage: <a href="https://mlr.baden-wuerttemberg.de">MLR</a> (2025), <a href="https://www.govdata.de/dl-de/by-2-0">Datenlizenz Deutschland – Namensnennung – Version 2.0</a> (verändert)`,
-      `<a href="https://opendata.stuttgart.de/dataset/luftbilder-2021">Luftbilder: Landeshauptstadt Stuttgart</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> (verändert)`,
-      // the painted landmarks' reference photos (CC BY authors named; all of them in ATTRIBUTION.md)
-      `Landmarks after <a href="https://github.com/krasun/isometricworld/blob/main/ATTRIBUTION.md">Wikimedia Commons photos</a> by J. Herzog, A. Praefcke, F. König, Enslin et al. (CC BY, verändert)`,
-      `Porscheplatz sculpture after a <a href="https://commons.wikimedia.org/wiki/File:Drei_wei%C3%9Fe_911er_jagen_in_den_Himmel,_Kunstwerk_vom_indischen_K%C3%BCnstler_Gerry_Judah_-_panoramio.jpg">photo by qwesy qwesy</a> (<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>, verändert)`]
-    : REGION === "zagreb" // Otvorena dozvola: source, date of its last change, link, change notice
-      ? [`<a href="https://data.zagreb.hr/dataset/zg3d-2022-3d-model-gz">Grad Zagreb, ZG3D 2022</a> (7. 5. 2025.)`,
-        `<a href="https://data.gov.hr/otvorena-dozvola">Otvorena dozvola</a>, izmijenjeno`]
-      : REGION === "wieliczka" // GUGiK (PZGiK material, CC BY 4.0) requires this notice: "prepared from the national geodetic and cartographic resource"
-        ? [`Opracowano na podstawie materiałów państwowego zasobu geodezyjnego i kartograficznego (<a href="https://www.geoportal.gov.pl/">GUGiK</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>)`]
-        : REGION === "tbilisi-north" ? [] // OSM and Copernicus only
-        : REGION === "brussels" // UrbIS 3D and the street-tree inventory are CC0: credited although they ask for nothing
-          ? [`Buildings: <a href="https://datastore.brussels/web/data/dataset/e9ec2aa4-cffd-11ee-bccc-00090ffe0001">UrbIS 3D, Paradigm</a> (<a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>)`,
-            `Street trees: <a href="https://data.mobility.brussels/fr/info/trees/">Bruxelles Mobilité</a> (<a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>)`]
-        : REGION === "munich" // CC BY 4.0: the wording the Bayerische Vermessungsverwaltung asks for, the licence, the change notice
-          ? [`Bayerische Vermessungsverwaltung – <a href="https://www.geodaten.bayern.de">www.geodaten.bayern.de</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> (verändert)`]
-          : [`<a href="https://opendatasource.tel-aviv.gov.il/">Tel Aviv-Yafo Municipality</a>`]),
+  // the region's own data sources (regions/<id>/region.ts `site.credits`)
+  ...SITE.credits,
   `<span title="© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA">Copernicus DEM</span>`,
   // painted regions say so (their credits in places.ts carry the label for clips too)
   ...(REGIONS[REGION].credits.some((c) => /painted with ai/i.test(c)) ? ["Painted with AI"] : []),
@@ -655,21 +638,8 @@ const moreCredits = [
   ...(files.mine ? [`Salt mine: plan by <a href="https://commons.wikimedia.org/wiki/File:Wieliczka_Salt_Mines_2.jpg">W. Hondius, 1645</a> (public domain)`] : []),
   // the method to recreate the derived database (ODbL) and the code
   `<a href="https://github.com/krasun/isometricworld">Source</a>`,
-  REGION === "stuttgart" // the Stuttgart region was built by Lukas Hermann
-    ? `Made by ${maker("lukas-hermann", "Lukas Hermann")}`
-    : REGION === "zagreb" // the Zagreb region was built by Andrej Šimunaj (ZeroPointStudio)
-      ? `Made by ${maker("andrej-simunaj", "Andrej Šimunaj")}`
-      : REGION === "wieliczka" && document.body.dataset.city === "krakow" // Kraków, a city of the Wieliczka region, by Piotr Kulpiński
-        ? `Made by ${maker("piotr-kulpinski", "Piotr Kulpiński")}`
-      : REGION === "wieliczka" // the Wieliczka region was built by Maciek Chmura
-        ? `Made by ${maker("maciek-chmura", "Maciek Chmura")}`
-      : REGION === "munich" // the Munich region was built by Anthony Simon
-        ? `Made by ${maker("anthony-simon", "Anthony Simon")}`
-        : REGION === "tbilisi-north" // the Tbilisi region was built by Jaba Shavishvili
-          ? `Made by ${maker("jaba-shavishvili", "Jaba Shavishvili")}`
-        : REGION === "brussels" // the Brussels region was built by Vassilios Zalimidis
-          ? `Made by ${maker("vassilios-zalimidis", "Vassilios Zalimidis")}`
-          : `Made by ${maker("dmytro-krasun", "Dmytro Krasun")}`,
+  // who built the region, or this city of it (regions/<id>/region.ts `site.madeBy`)
+  `Made by ${maker(SITE.madeBy.slug, SITE.madeBy.name)}`,
 ];
 // each credit stays on one line; the separator rides at the end of the previous one so no line starts with "·"
 document.getElementById("credits")!.innerHTML = `<div class="always">${creditLine(licenceCredits)}</div><div class="lines">${creditLine(moreCredits)}</div>`;

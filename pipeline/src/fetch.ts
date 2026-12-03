@@ -323,7 +323,7 @@ mkdirSync(join(RAW, "dem"), { recursive: true });
       console.log(`  dem: ${got}`);
     }
 }
-// local OSM fixes (pipeline/osm-fixes/<region>.json), on every fetch: a fresh download brings back what OSM gets wrong
+// local OSM fixes (regions/<region>/osm-fixes.json), on every fetch: a fresh download brings back what OSM gets wrong
 for (const l of applyOsmFixes(name)) console.log(`  osm fix ${l}`);
 
 // the look's house gardens and undeclared fields (presets gardens, crops; sources "lgl"): the ALKIS property lines (alkis.ts). Last, so that
