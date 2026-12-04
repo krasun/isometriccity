@@ -37,11 +37,17 @@ import { hedges3d } from "./gardens.ts";
 import { sheds3d } from "./allotments.ts";
 import { roadWidth } from "./roadspec.ts";
 import { greenery, osmTreeCrown } from "./greenery.ts";
-import { ARCADES, arcade, LOOKS, type MeshRef, PAINT, PLACED, type Piece, REBUILDS, type Rings, STRUCTURES, type Structure, TOPS, TOWERS, UMBRELLAS, umbrellas } from "./landmarks.ts";
+import { ARCADES, arcade, LOOKS, type MeshRef, PAINT, PLACED, type Piece, REBUILDS, type Rings, STRUCTURES, type Structure, TOPS, TOWERS, TOWN_SPOTS, UMBRELLAS, umbrellas, vault } from "./landmarks.ts";
+import { balconies } from "./balconies.ts";
+import { LUNGOMARE_PALMS } from "./landmarks/agropoli-palms.ts";
+import { PALM, PieceSink, playKit, townProps } from "./townprops.ts";
+import { overWater } from "./shoreline.ts";
 import { frame } from "./frame.ts";
 import { groupEnds, portal, tunnelEnds } from "./portals.ts";
 import { BRIDGES } from "./bridgemodels.ts";
 import { deckHeight } from "./bridges.ts";
+import { campaniaBuildings, campaniaNdom, ctrBarriers, ctrTanks, ctrTrees, fromUtm33, toUtm33 } from "./campania.ts";
+import { canopyFill, groundBlocker, loadCanopy, plantedTrees } from "./planting.ts";
 import { bushes, foliageSeen, fromPuwg, gugikBuildings, gugikNdom, type OsmOutline, toPuwg } from "./gugik.ts";
 import { lod2Files, rasterSampler } from "./lgl.ts";
 import * as bayern from "./bayern.ts";
@@ -511,8 +517,21 @@ if (region.sources === "tlv" && existsSync(join(raw, "osm_parts.json")) && PARTS
   console.log(`  osm 3D: ${swapped.length} of ${cands.length} candidate buildings swapped (--parts ${PARTS_N})`);
 }
 
-// 1b. LoD2 buildings (real roofs) and tree crowns from a surface model: LGL (LoD2, nDOM1) or GUGiK
-// (LoD2 + LoD1 2024, NMPT − NMT); Bavaria: LoD2 (the same schema as LGL's) and its tree inventory (Einzelbäume).
+/** OSM outlines (fetch.ts osm-buildings.json): closed outer rings, for buildings the source's own data lacks. */
+function osmOutlines(): OsmOutline[] {
+  const outlines: OsmOutline[] = [], file = join(raw, "osm-buildings.json");
+  if (!existsSync(file)) { console.log(`  no ${file}: run fetch for the OSM outlines of buildings the 3D models lack`); return outlines; }
+  for (const el of readJson(file).elements) {
+    const rings = el.type === "way" ? [el.geometry] : (el.members ?? []).filter((m: any) => m.role === "outer").map((m: any) => m.geometry);
+    for (const g of rings) if (g?.length >= 4 && g[0].lat === g.at(-1).lat && g[0].lon === g.at(-1).lon)
+      outlines.push({ id: `osm-${el.type}-${el.id}`, ring: g.map((q: any) => [q.lat, q.lon]), tags: el.tags ?? {} });
+  }
+  return outlines;
+}
+
+// 1b. LoD2 buildings (real roofs) and tree crowns from a surface model: LGL (LoD2, nDOM1), GUGiK
+// (LoD2 + LoD1 2024, NMPT − NMT) or Campania (cadastre footprints with fitted roofs, PST DSM − DTM); Bavaria: LoD2
+// (the same schema as LGL's) and its tree inventory (Einzelbäume).
 if (LOD2) {
   const m = 0.002; // buildings whose centre is just outside still reach into edge tiles
   const box = [bbox[0] - m, bbox[1] - m, bbox[2] + m, bbox[3] + m];
@@ -538,16 +557,13 @@ if (LOD2) {
     process.stdout.write("\n");
     if (posts) console.log(`  lod2: ${posts} pylon posts left to the OSM pylons (preset powerLines)`);
     if (region.sources === "lgl") ndom = (await rasterSampler("ndom1", box)).px;
+  } else if (region.sources === "campania") {
+    const catasto = readJson(join(raw, "catasto.json"));
+    pushAll(meshes, await campaniaBuildings(box, GEOID, catasto, osmOutlines(), region.oldTown));
+    ndom = await campaniaNdom(box);
+    toXy = toUtm33; fromXy = fromUtm33;
   } else {
-    // OSM outlines (fetch.ts osm-buildings.json): closed outer rings
-    const outlines: OsmOutline[] = [], file = join(raw, "osm-buildings.json");
-    if (existsSync(file)) for (const el of readJson(file).elements) {
-      const rings = el.type === "way" ? [el.geometry] : (el.members ?? []).filter((m: any) => m.role === "outer").map((m: any) => m.geometry);
-      for (const g of rings) if (g?.length >= 4 && g[0].lat === g.at(-1).lat && g[0].lon === g.at(-1).lon)
-        outlines.push({ id: `osm-${el.type}-${el.id}`, ring: g.map((q: any) => [q.lat, q.lon]), tags: el.tags ?? {} });
-    }
-    else console.log(`  no ${file}: run fetch for the OSM outlines of buildings the 3D models lack`);
-    pushAll(meshes, await gugikBuildings(region.teryt ?? [], box, GEOID, outlines));
+    pushAll(meshes, await gugikBuildings(region.teryt ?? [], box, GEOID, osmOutlines()));
     ndom = gugikNdom(box);
     toXy = toPuwg; fromXy = fromPuwg;
   }
@@ -607,6 +623,11 @@ if (LOD2) {
       if (r) noTrees.push({ r, b: [Math.min(...r.map((q) => q[0])), Math.min(...r.map((q) => q[1])), Math.max(...r.map((q) => q[0])), Math.max(...r.map((q) => q[1]))] });
     }
   }
+  const groundFeatures = join(DERIVED, name, "ground", "features.json");
+  const yardBeds: Array<{ r: P2[]; b: number[] }> = existsSync(groundFeatures) ? readJson(groundFeatures).filter((f: any) => f.k === "railbed").map((f: any) => {
+    const r: P2[] = f.r[0];
+    return { r, b: [Math.min(...r.map((q) => q[0])), Math.min(...r.map((q) => q[1])), Math.max(...r.map((q) => q[0])), Math.max(...r.map((q) => q[1]))] };
+  }) : [];
   // Bridges: the surface model holds the deck above the bare-earth gap, read as crowns. Drop crowns on
   // the deck (a tree under it is hidden by it anyway).
   const decks: P2[][] = [];
@@ -674,6 +695,7 @@ if (LOD2) {
   const wallEdge = (c: { e: number; n: number; h: number }) => tall.some(({ r, h, box }) => c.h > 0.6 * h &&
     c.e >= box[0] && c.e <= box[2] && c.n >= box[1] && c.n <= box[3] && (inside([c.e, c.n], r) || r.some((q, i) => segDist([c.e, c.n], r[(i + r.length - 1) % r.length], q) < 4)));
   let masked = 0, bridged = 0, bare = 0, edges = 0;
+  const firstCrown = trees.length;
   for (const [i, c] of cs.entries()) {
     if (foliage && !foliage[i]) { bare++; continue; }
     const [lat, lon] = fromXy(c.e, c.n), p = toEnu(lon, lat);
@@ -682,6 +704,7 @@ if (LOD2) {
     if (region.sources === "lgl" && (c.r < 2.5 || c.h > 5 * c.r) && onRoadway([p[0], p[1]])) { poles++; continue; }
     // there, cranes and masts are tall and slim: a tree is wide for its height and under ~25 m
     if ((c.r < 4 || c.h < 8 || (region.sources === "lgl" && (c.h > 25 || c.h > 6 * c.r))) && noTrees.some(({ r, b }) => p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3] && inside([p[0], p[1]], r))) { masked++; continue; }
+    if (yardBeds.some(({ r, b }) => p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3] && inside([p[0], p[1]], r))) { masked++; continue; }
     trees.push([p[0], p[1], c.r, Math.max(c.r * 0.6 + 1, c.h - c.r * 0.85)]);
   }
   // preset bushes: the low surface model where the photo is green, off buildings and crowns (gugik.ts bushes)
@@ -693,7 +716,50 @@ if (LOD2) {
     }
     console.log(`  bushes and hedges: ${shrubs.length}`);
   }
-  console.log(`  ${region.sources === "lgl" ? "ndom1" : region.sources === "bayern" ? "einzelbäume" : "nmpt − nmt"} tree crowns: ${cs.length - masked - bridged - bare - edges - poles} (${masked} dropped on rail land / building sites, ${bridged} on bridges or water${foliage ? `, ${bare} with no foliage on the orthophoto` : ""}${edges ? `, ${edges} tall-building edges` : ""}${poles ? `, ${poles} masts on the roadway` : ""})`);
+  // preset landCover: the rest of the measured canopy (maquis, trees under 3 m, gaps between crowns), the CTR's
+  // surveyed trees, shrubs through the scrub and grove trees where the survey has no data (planting.ts)
+  if (region.sources === "campania" && STYLED && styleOf(region.style).landCover) {
+    const feats = readJson(join(DERIVED, name, "ground", "features.json")), blocked = groundBlocker(feats);
+    const CELL = 20, key = (x: number, y: number) => `${Math.floor(x / CELL)}_${Math.floor(y / CELL)}`;
+    const fps = new Map<string, P2[][]>(), near = new Map<string, P2[]>();
+    for (const b of meshes) if (b.footprint?.length) { // every cell its box covers: big footprints (the castle) too
+      const xs = b.footprint.map((q) => q[0]), ys = b.footprint.map((q) => q[1]);
+      for (let i = Math.floor(Math.min(...xs) / CELL); i <= Math.floor(Math.max(...xs) / CELL); i++)
+        for (let j = Math.floor(Math.min(...ys) / CELL); j <= Math.floor(Math.max(...ys) / CELL); j++) (fps.get(`${i}_${j}`) ?? fps.set(`${i}_${j}`, []).get(`${i}_${j}`)!).push(b.footprint);
+    }
+    for (const t of trees) { const k = key(t[0], t[1]); (near.get(k) ?? near.set(k, []).get(k)!).push([t[0], t[1]]); }
+    const around = <T,>(m: Map<string, T[]>, x: number, y: number, r: number) => {
+      const out: T[] = [];
+      for (let i = Math.floor((x - r) / CELL); i <= Math.floor((x + r) / CELL); i++) for (let j = Math.floor((y - r) / CELL); j <= Math.floor((y + r) / CELL); j++) out.push(...(m.get(`${i}_${j}`) ?? []));
+      return out;
+    };
+    const built = (x: number, y: number) => (fps.get(key(x, y)) ?? []).some((f) => inside([x, y], f));
+    const corners = [[box[0], box[1]], [box[0], box[3]], [box[2], box[1]], [box[2], box[3]]].map(([la, lo]) => toEnu(lo, la));
+    const [ex0, ey0, ex1, ey1] = [Math.min(...corners.map((q) => q[0])), Math.min(...corners.map((q) => q[1])), Math.max(...corners.map((q) => q[0])), Math.max(...corners.map((q) => q[1]))];
+    const plant = (x: number, y: number, r: number, h: number, gap: number) => {
+      if (x < ex0 || x > ex1 || y < ey0 || y > ey1 || blocked(x, y) || built(x, y) || around(near, x, y, gap).some((q) => Math.hypot(q[0] - x, q[1] - y) < gap)) return 0;
+      trees.push([x, y, r, Math.max(r * 0.6 + 1, h - r * 0.85)]);
+      const k = key(x, y); (near.get(k) ?? near.set(k, []).get(k)!).push([x, y]);
+      return 1;
+    };
+    const lift = (x: number, y: number) => { const [la, lo] = enuToLlh([x, y, 0]); return ndom!(...toXy(la, lo)); };
+    // the surface model's crowns at the radius of an open-grown Mediterranean tree, tallest first, kept apart
+    let lidar = 0;
+    const crowns = trees.splice(firstCrown).map((t) => ({ x: t[0], y: t[1], h: t[3] + t[2] * 0.85 })).sort((a, b) => b.h - a.h);
+    for (const k of near.keys()) near.set(k, []);
+    for (const t of trees) { const k = key(t[0], t[1]); near.get(k)?.push([t[0], t[1]]) ?? near.set(k, [[t[0], t[1]]]); }
+    for (const c of crowns) { const r = Math.min(6, Math.max(2, 1.2 + 0.2 * c.h)); lidar += plant(c.x, c.y, r, c.h, Math.max(3, r)); }
+    const grid = loadCanopy(join(DERIVED, name, "ground"));
+    let filled = 0, surveyed = 0, planted = 0;
+    for (const [x, y, h] of grid ? canopyFill(grid) : []) filled += plant(x, y, h < 3 ? 1 + 0.35 * h : Math.min(6, Math.max(2, 1.2 + 0.2 * h)), h, Math.max(3, h < 3 ? 1 + 0.35 * h : 2));
+    for (const [la, lo] of ctrTrees(box)) {
+      const [x, y] = toEnu(lo, la), v = lift(x, y), h = Number.isFinite(v) && v > 2 ? Math.min(v, 25) : 6, r = Math.min(6, Math.max(2, 1.2 + 0.2 * h));
+      surveyed += plant(x, y, r, h, Math.max(3, r));
+    }
+    for (const [x, y, r, h] of plantedTrees(feats, (x, y) => Number.isFinite(lift(x, y)), blocked)) planted += plant(x, y, r, h, Math.max(2, r));
+    console.log(`  planting: ${lidar}/${crowns.length} surface-model crowns kept at full size, ${filled} canopy shrubs and small trees, ${surveyed} CTR surveyed trees, ${planted} scrub shrubs and grove trees`);
+  }
+  console.log(`  ${({ lgl: "ndom1", gugik: "nmpt − nmt", bayern: "einzelbäume", campania: "pst dsm − dtm" } as Record<string, string>)[region.sources!]} tree crowns: ${cs.length - masked - bridged - bare - edges - poles} (${masked} dropped on rail land / building sites, ${bridged} on bridges or water${foliage ? `, ${bare} with no foliage on the orthophoto` : ""}${edges ? `, ${edges} tall-building edges` : ""}${poles ? `, ${poles} masts on the roadway` : ""})`);
 }
 
 // 1c. ZG3D LoD2 buildings. Their heights are surveyed but the terrain is Copernicus (30 m): each building is
@@ -1540,6 +1606,7 @@ function convexHull(pts: P2[]): P2[] {
   for (const q of [...p].reverse()) { while (upper.length >= 2 && turn(upper[upper.length - 2], upper[upper.length - 1], q) <= 0) upper.pop(); upper.push(q); }
   return [...lower.slice(0, -1), ...upper.slice(0, -1)];
 }
+const placedModels = new Set<Mesh>();
 for (const pl of PLACED) {
   const [la, lo] = pl.at;
   if (la < bbox[0] - 0.002 || la > bbox[2] + 0.002 || lo < bbox[1] - 0.002 || lo > bbox[3] + 0.002) continue;
@@ -1558,9 +1625,119 @@ for (const pl of PLACED) {
     const look = lookAt(centre(under.footprint));
     under.look = { ...look, wall: pl.building.wall ?? look.wall, roof: pl.building.roof ?? look.roof, style: pl.building.style ?? look.style };
   }
-  pushAll(meshes, pl.model(c, base, ground).map(fromPiece));
+  if (pl.replace) {
+    const n = meshes.length, near = (m: Mesh) => inside(c, m.footprint) || m.footprint.some((q) => Math.hypot(q[0] - c[0], q[1] - c[1]) < pl.replace!);
+    for (let i = meshes.length - 1; i >= 0; i--) if ((meshes[i] as Mesh).footprint?.length && near(meshes[i] as Mesh)) meshes.splice(i, 1);
+    note += `, ${n - meshes.length} footprint(s) replaced`;
+  }
+  const made = pl.model(c, base, ground).map(fromPiece);
+  pushAll(meshes, made);
+  for (const m of made) placedModels.add(m);
   dropCrowns((p) => Math.hypot(p[0] - c[0], p[1] - c[1]) < pl.clear);
   console.log(`  landmark ${pl.name}: ${note}`);
+}
+/** A block round a courtyard: the footprint's flat roof and walls with the courtyard's walls inside, the roof between. */
+function hollowOut(m: Mesh, hole: P2[], roof: number[] | null) {
+  const top = m.base + m.height, wall: number[] = [], rings: P2[][] = [m.footprint, hole];
+  for (const r of rings) {
+    let along = 0;
+    for (let i = 0; i < r.length; i++) {
+      const a = r[i], b = r[(i + 1) % r.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const v = (p: P2, s: number, z: number) => wall.push(p[0], p[1], m.base + z, s, z);
+      v(a, along, 0); v(b, along + L, 0); v(b, along + L, m.height);
+      v(a, along, 0); v(b, along + L, m.height); v(a, along, m.height);
+      along += L;
+    }
+  }
+  const tris = triangulate(rings.map((r) => r.map(([x, y]): V3 => [x, y, top])));
+  m.roof = (tris ?? []).flat(2);
+  m.wall = wall;
+  if (roof) m.look = { ...m.look, roof, wall: m.look?.wall ?? null, style: m.look?.style ?? null };
+}
+for (const c of TOWN_SPOTS[area.region]?.courtyards ?? []) {
+  const [cx, cy] = toEnu(c.at[1], c.at[0]), host = (meshes as Mesh[]).filter((m) => m.footprint?.length && inside([cx, cy], m.footprint))
+    .sort((a, b) => Math.abs(area2(b.footprint)) - Math.abs(area2(a.footprint)))[0];
+  if (!host) continue;
+  let long = 0, angle = 0;
+  host.footprint.forEach((p, i) => { const q = host.footprint[(i + 1) % host.footprint.length], d = Math.hypot(q[0] - p[0], q[1] - p[1]); if (d > long) { long = d; angle = Math.atan2(q[1] - p[1], q[0] - p[0]); } });
+  const u: P2 = [Math.cos(angle), Math.sin(angle)], v: P2 = [-u[1], u[0]], [hu, hv] = c.half;
+  const hole = ([[hu, hv], [-hu, hv], [-hu, -hv], [hu, -hv]] as P2[]).map(([f, s]): P2 => [cx + u[0] * f + v[0] * s, cy + u[1] * f + v[1] * s]);
+  if (Math.sign(area2(hole)) === Math.sign(area2(host.footprint))) hole.reverse();
+  hollowOut(host, hole, c.roof);
+  console.log(`  courtyard at ${c.at}: ${host.footprint.length}-point block hollowed`);
+}
+// preset townProps (townprops.ts): boats, lido umbrellas, scogliere, park benches and flowerbeds, market
+// stalls, grandstands, shop fronts, civic signs and flags; the region's spots: quays, the market, playgrounds,
+// curved roofs, the lungomare's palms
+if (STYLED && styleOf(region.style).townProps && existsSync(join(raw, "osm-town.json"))) {
+  const feats = readJson(join(DERIVED, name, "ground", "features.json")), spots = TOWN_SPOTS[area.region];
+  const en = (lon: number, lat: number): P2 => { const e = toEnu(lon, lat); return [e[0], e[1]]; };
+  const ll = ([lat, lon]: [number, number]) => en(lon, lat);
+  // curved roofs: the largest footprint under the point becomes a vault; what stands inside it goes
+  for (const d of spots?.domes ?? []) {
+    const p = ll(d.at), size = (m: Mesh) => Math.abs(area2(m.footprint));
+    const host = (meshes as Mesh[]).filter((m) => m.footprint?.length && !(m as { look?: { bare?: number } }).look?.bare && inside(p, m.footprint)).sort((a, b) => size(b) - size(a))[0];
+    if (!host) continue;
+    for (let i = meshes.length - 1; i >= 0; i--) { const m = meshes[i] as Mesh; if (m.footprint?.length && inside(centre(m.footprint), host.footprint)) meshes.splice(i, 1); }
+    const eaves = host.base + Math.max(3, host.height - d.rise);
+    pushAll(meshes, vault(host.footprint, host.base, eaves, d.rise, d.open, [0.9, 0.87, 0.8], d.roof ?? [0.66, 0.67, 0.68]).map(fromPiece));
+  }
+  // piers, pontoons and quays are mapped as cadastre buildings too: they are flat concrete strips, so no walls
+  const wet = overWater(feats);
+  const onWater = (m: Mesh) => wet(centre(m.footprint)) || m.footprint.filter(wet).length * 2 >= m.footprint.length;
+  for (let i = meshes.length - 1; i >= 0; i--) { const m = meshes[i] as Mesh; if (m.footprint?.length && !placedModels.has(m) && onWater(m)) meshes.splice(i, 1); }
+  const fps = new Map<string, P2[][]>(), buildings: P2[][] = [];
+  for (const m of meshes as Mesh[]) {
+    if (!m.footprint?.length || (m as { look?: { bare?: number } }).look?.bare === 3) continue;
+    buildings.push(m.footprint);
+    const xs = m.footprint.map((q) => q[0]), ys = m.footprint.map((q) => q[1]);
+    for (let i = Math.floor(Math.min(...xs) / 20); i <= Math.floor(Math.max(...xs) / 20); i++)
+      for (let j = Math.floor(Math.min(...ys) / 20); j <= Math.floor(Math.max(...ys) / 20); j++) (fps.get(`${i}_${j}`) ?? fps.set(`${i}_${j}`, []).get(`${i}_${j}`)!).push(m.footprint);
+  }
+  const built = (x: number, y: number) => (fps.get(`${Math.floor(x / 20)}_${Math.floor(y / 20)}`) ?? []).some((f) => inside([x, y], f));
+  const marketWay = spots?.market && readJson(join(raw, "ground.json")).elements.find((el: any) => el.type === "way" && el.id === spots.market.way);
+  const market = marketWay?.geometry ? { ring: marketWay.geometry.map((q: any) => en(q.lon, q.lat)), free: [...ll([spots!.market.free[0], spots!.market.free[1]]), spots!.market.free[2]] as [number, number, number] } : undefined;
+  const corners = [[bbox[0], bbox[1]], [bbox[0], bbox[3]], [bbox[2], bbox[1]], [bbox[2], bbox[3]]].map(([la, lo]) => en(lo, la));
+  const ext: [number, number, number, number] = [Math.min(...corners.map((q) => q[0])), Math.min(...corners.map((q) => q[1])), Math.max(...corners.map((q) => q[0])), Math.max(...corners.map((q) => q[1]))];
+  const inExt = (x: number, y: number) => x >= ext[0] && x <= ext[2] && y >= ext[1] && y <= ext[3];
+  const sink = new PieceSink(groundAt);
+  const { counts, stands } = townProps({
+    feats, town: readJson(join(raw, "osm-town.json")).elements, buildings, built, ground: groundAt, toEnu: en, box: ext,
+    quays: (spots?.moorings ?? []).map(([a, b]) => [ll(a), ll(b)] as [P2, P2]), market, flagColours: spots?.flag ?? [], stadium: spots?.stadium && ll(spots.stadium), standTwin: spots?.standTwin && ll(spots.standTwin),
+  }, sink.tri);
+  for (const at of spots?.bareRoofs ?? []) {
+    const p = ll(at), m = (meshes as Mesh[]).find((q) => q.footprint?.length && inside(p, q.footprint));
+    if (m) m.look = { roof: m.look?.roof ?? null, wall: m.look?.wall ?? null, style: m.look?.style ?? null, bare: 1 };
+  }
+  const bare = (spots?.noBalconies ?? []).map(([la, lo, r]) => ({ at: ll([la, lo]), r }));
+  const blocks = (meshes as Mesh[]).filter((m) => m.footprint?.length && !m.look && m.height >= 8.5 && inExt(...centre(m.footprint))
+    && !bare.some(({ at, r }) => Math.hypot(centre(m.footprint)[0] - at[0], centre(m.footprint)[1] - at[1]) < r))
+    .map((m) => ({ footprint: m.footprint, base: m.base, height: m.height }));
+  const stacks = balconies(blocks, sink.tri, built);
+  if (stacks) counts.balcony = stacks;
+  for (const [lat, lon] of spots?.playgrounds ?? []) { const [x, y] = en(lon, lat); if (!inExt(x, y)) continue; playKit(sink.tri, groundAt, x, y, 0.4); counts["playground kit"] = (counts["playground kit"] ?? 0) + 1; }
+  // treatment works (OSM wastewater_plant): the CTR's clarifiers and basins inside as low tanks of water
+  if (region.sources === "campania") {
+    const plants = readJson(join(raw, "osm-town.json")).elements.filter((el: any) => el.tags?.man_made === "wastewater_plant" && el.geometry?.length >= 4)
+      .map((el: any) => el.geometry.map((q: any) => en(q.lon, q.lat)) as P2[]);
+    const tanks = plants.length ? ctrTanks(bbox, en).filter((r) => plants.some((pl: P2[]) => inside(centre(r), pl))) : [];
+    for (let i = meshes.length - 1; i >= 0; i--) { const m = meshes[i] as Mesh; if (m.footprint?.length && tanks.some((r) => inside(centre(m.footprint), r))) meshes.splice(i, 1); }
+    for (const r of tanks) {
+      meshes.push(prism(r, Math.min(...r.map((q) => groundAt(q[0], q[1]))), 0, 2.5, { roof: [0.31, 0.36, 0.32], wall: [0.8, 0.78, 0.74], style: 4 }));
+    }
+    if (tanks.length) counts["treatment tank"] = tanks.length;
+  }
+  // grandstands are terraces of fans, not boxes: their footprints and crowns go
+  for (let i = meshes.length - 1; i >= 0; i--) { const m = meshes[i] as Mesh; if (m.footprint?.length && stands.some((r) => inside(centre(m.footprint), r))) meshes.splice(i, 1); }
+  dropCrowns((p) => stands.some((r) => inside(p, r)));
+  pushAll(meshes, sink.pieces().map(fromPiece));
+  let palms = 0;
+  for (const [x, y, r, h] of LUNGOMARE_PALMS) {
+    const tree = trees.find((t) => Math.hypot(t[0] - x, t[1] - y) < 3);
+    if (tree) tree[4] = PALM; else trees.push([x, y, r, h, PALM]);
+    palms++;
+  }
+  console.log(`  town props: ${Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(", ") || "none"}; ${palms} lungomare palms`);
 }
 // preset powerLines: pylons and conductors of the OSM high-voltage lines (power.ts); crowns at the pylons were
 // the surface model reading their steel
@@ -1711,7 +1888,11 @@ if (STYLED && styleOf(region.style).barriers && existsSync(join(raw, "osm-barrie
       for (const q of near.get(`${Math.floor(x / 2) + i}_${Math.floor(y / 2) + j}`) ?? []) if (Math.hypot(q[0] - x, q[1] - y) < 1) return true;
     return false;
   };
-  const b = barriers(readJson(join(raw, "osm-barriers.json")), (lon, lat) => { const e = toEnu(lon, lat); return [e[0], e[1]]; }, groundAt,
+  const mapped = readJson(join(raw, "osm-barriers.json"));
+  const wetAt = overWater(readJson(join(DERIVED, name, "ground", "features.json")));
+  const dry = (el: { geometry?: Array<{ lat: number; lon: number }> }) => (el.geometry ?? []).filter((q) => { const e = toEnu(q.lon, q.lat); return wetAt([e[0], e[1]]); }).length * 2 < (el.geometry?.length ?? 1);
+  const elements = (region.sources === "campania" ? [...mapped.elements, ...ctrBarriers(bbox)] : mapped.elements).filter(dry);
+  const b = barriers({ elements }, (lon, lat) => { const e = toEnu(lon, lat); return [e[0], e[1]]; }, groundAt,
     (p) => p[0] >= ex[0] && p[0] <= ex[2] && p[1] >= ex[1] && p[1] <= ex[3], nearBush);
   pushAll(meshes, b.pieces.map(fromPiece));
   pushAll(shrubs, b.hedges);
@@ -1719,7 +1900,7 @@ if (STYLED && styleOf(region.style).barriers && existsSync(join(raw, "osm-barrie
 }
 // preset parkedCars: cars on the parking lots and bays (parking.ts; the stall lines are on the ground, ground.ts)
 if (STYLED && styleOf(region.style).parkedCars && existsSync(join(raw, "osm-parking.json"))) {
-  const layout = parkLayout(readJson(join(raw, "osm-parking.json")), (lon, lat) => { const e = toEnu(lon, lat); return [e[0], e[1]]; });
+  const layout = parkLayout(readJson(join(raw, "osm-parking.json")), (lon, lat) => { const e = toEnu(lon, lat); return [e[0], e[1]]; }, region.sources === "campania" ? 0.45 : 1);
   pushAll(meshes, parkPieces(layout, groundAt).map(fromPiece));
   console.log(`  parked cars: ${layout.cars.length}`);
 }

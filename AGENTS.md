@@ -158,6 +158,7 @@ Optional, from the worked examples:
 | `rail` | rolling stock and intervals (default: Stuttgart Stadtbahn/DB looks; `"zet"`: Zagreb trams, HŽPP, funicular; `"mpk"`: Kraków; `"stib"`: STIB trams and metro, SNCB, Eurostar) | Zagreb, Brussels |
 | `pigeons` | squares the pigeon flocks circle over | Stuttgart, Zagreb |
 | `signs` | rotating rooftop signs | Stuttgart (Bonatzbau star) |
+| `detail` | colour tiles at 2× the art pixel: `render` writes `render-2x/` and `render-real-2x/` (4× the pixels), `export` adds one zoom level (`native_zoom` 9, `world.json` `detail` 2; coarser levels keep their tile coordinates). Not with painted tiles | Agropoli |
 
 New liveries are a module of `web/src/scripts/stock/` (`rail.stock` names it; a line in `stock/index.ts`); a new
 animal means code in `web/src/scripts/` (`sky.ts`), switched on by a field of the region's `life` (Tel Aviv's

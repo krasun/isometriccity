@@ -53,6 +53,9 @@ export function tileInShape(tx: number, ty: number, shape: Pt[][] | null) {
   return !shape || [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]].some(([a, b]) => shape.some((r) => inside([(tx + a) * T, (ty + b) * T], r)));
 }
 
+/** Whether render tile (tx, ty) touches the active region's outline. */
+export const tileTouchesOutline = (tx: number, ty: number) => tileInShape(tx, ty, outlinePixels());
+
 /** Render tiles whose centre lies inside the area outline (and that touch the region's outline, if it has one). */
 export function areaTiles(bbox: [number, number, number, number]) {
   const poly = areaPolygon(bbox), shape = outlinePixels();

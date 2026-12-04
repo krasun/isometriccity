@@ -15,11 +15,11 @@ const EARTH_R = 6371000;
 const OVER = 2.5;
 
 /**
- * Mask of render tile (tx, ty), CAMERA.tile² one channel (255 foreground). `terrainU` is the ground's ENU up at
- * (e, n) (null outside the terrain grids: not foreground). `decks` (optional, CAMERA.tile² SVG): where it is opaque
- * the mask is cleared.
+ * Mask of render tile (tx, ty), `size`² one channel (255 foreground; default CAMERA.tile, the size of the tile's
+ * art pixels). `terrainU` is the ground's ENU up at (e, n) (null outside the terrain grids: not foreground). `decks`
+ * (optional, an SVG of the tile): where it is opaque the mask is cleared.
  */
-export async function heightMask(heightFile: string, tx: number, ty: number, terrainU: (e: number, n: number) => number | null, decks?: Buffer | null) {
+export async function heightMask(heightFile: string, tx: number, ty: number, terrainU: (e: number, n: number) => number | null, decks?: Buffer | null, size: number = CAMERA.tile) {
   const T = CAMERA.tile, m = CAMERA.mpp, h = await readHeights(heightFile);
   const S = Math.round(Math.sqrt(h.length)), k = T / S;
   const { right: r, up: v } = axes();
@@ -40,9 +40,9 @@ export async function heightMask(heightFile: string, tx: number, ty: number, ter
     const t = terrainU(e, n);
     if (t !== null && z - t >= OVER) small[j * S + i] = 255;
   }
-  const mask = await sharp(small, { raw: { width: S, height: S, channels: 1 } }).resize(T, T, { kernel: "linear" }).extractChannel(0).raw().toBuffer();
+  const mask = await sharp(small, { raw: { width: S, height: S, channels: 1 } }).resize(size, size, { kernel: "linear" }).extractChannel(0).raw().toBuffer();
   if (decks) {
-    const a = await sharp(decks).resize(T, T).ensureAlpha().extractChannel(3).raw().toBuffer();
+    const a = await sharp(decks).resize(size, size).ensureAlpha().extractChannel(3).raw().toBuffer();
     for (let p = 0; p < mask.length; p++) if (a[p]) mask[p] = Math.round((mask[p] * (255 - a[p])) / 255);
   }
   return mask;

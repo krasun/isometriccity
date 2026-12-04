@@ -8,9 +8,9 @@ import { CAMERA, axes, ecefToEnu, llhToEcef, tileCamera, useRegion } from "../sr
 import { REGIONS } from "../src/places.ts";
 import { sourceOf, styledLook } from "../src/sources.ts";
 import { styleOf } from "../src/styles.ts";
-import { drawGround, enableConcrete, enableSites, type Feature } from "./ground.ts";
+import { drawGround, enableConcrete, enableSites, neutralAsphalt, type Feature } from "./ground.ts";
 import { setSiteBlockers, sitePlan, type Crane } from "./sites.ts";
-import { richBushes, richTrees } from "./trees.ts";
+import { FLORA, richBushes, richTrees } from "./trees.ts";
 import { carried, deckHeight } from "../src/bridges.ts";
 import { MINE_CAP, drawMineCap, drawMineFloor, flatMaterial, mineObjects, mineVisible, preloadMine, type MineFeature } from "./mine.ts";
 import { ZG_SPECIES } from "../src/species.ts";
@@ -31,8 +31,13 @@ const ZG = REGIONS[REGION].sources === "zg3d";
 const MINE = params.get("mine");
 /** The styled look's preset (styles.ts). */
 const STYLE = styleOf(REGIONS[REGION].style);
+/** The realistic view (`render --real`, preset `realView`): open ground shading, sun shadows, no ink or paper. */
+const REAL = STYLED && !!STYLE.realView && params.get("real") === "1";
+/** A fully shaded surface's colour factor: the realistic view's, else the preset's. */
+const CAST = REAL ? STYLE.realView!.castShadow : STYLE.castShadow;
 /** Sun shadows cast by buildings and trees (preset `castShadow`; styled look only, tested in the post pass). */
-const SHADOWS = STYLED && STYLE.castShadow !== null;
+const SHADOWS = STYLED && CAST !== null;
+if (REAL) neutralAsphalt();
 /** Ellipsoid height the height pass counts from (heights.ts). */
 const HEIGHT_BASE = REGIONS[REGION].heightBase ?? 0;
 const SS = Number(params.get("ss") ?? 2); // supersampling
@@ -110,20 +115,93 @@ const dampTexture = new THREE.CanvasTexture(document.createElement("canvas"));
 dampTexture.colorSpace = THREE.NoColorSpace;
 const NO_DAMP = new THREE.DataTexture(new Uint8Array(4), 1, 1); NO_DAMP.needsUpdate = true;
 /** Ground with hillshade: lit by the sun relative to flat ground, so slopes toward it brighten and away darken. */
+/** Realistic view: the water over the tile (0.5 m, row 0 north): sea (r), lakes and streams (g), pools (b); and a
+ *  seamless swell swatch for their ripples. */
+let waterMask = new THREE.CanvasTexture(document.createElement("canvas"));
+const waterSwatch = new THREE.CanvasTexture(Object.assign(document.createElement("canvas"), { width: 0, height: 0 }));
+waterSwatch.wrapS = waterSwatch.wrapT = THREE.MirroredRepeatWrapping;
 const hillshadeMaterial = new THREE.ShaderMaterial({
-  vertexShader: /* glsl */ `
+  vertexShader: /* glsl */ `${REAL ? "#define REAL" : ""}
     varying vec2 vUv; varying vec3 vNormal;
-    void main() { vUv = uv; vNormal = normal; gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0); }`,
-  fragmentShader: /* glsl */ `
+#ifdef REAL
+    varying vec2 vXY;
+#endif
+    void main() {
+      vUv = uv; vNormal = normal; gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);
+#ifdef REAL
+      vXY = position.xy;
+#endif
+    }`,
+  fragmentShader: /* glsl */ `${REAL ? "#define REAL" : ""}
     uniform sampler2D map, damp; uniform vec3 sun;
     varying vec2 vUv; varying vec3 vNormal;
+#ifdef REAL
+    uniform sampler2D waterMask, waterSwatch; uniform float water;
+    varying vec2 vXY;
+    float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+    // value noise with a wrapped lattice (period 251 cells): exact hashes at any world coordinate
+    float hw(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+    float vw(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); vec2 a = mod(i, 251.0), b = mod(i + 1.0, 251.0);
+      return mix(mix(hw(a), hw(vec2(b.x, a.y)), f.x), mix(hw(vec2(a.x, b.y)), hw(b), f.x), f.y); }
+    // the realistic view (linear colour): vegetation darker, olive and grained, bare fields khaki soil, sand greyer and
+    // wet at the waterline, steep ground limestone, the sea a drawn blue by depth with swell and crests
+    vec3 realGround(vec3 c, vec3 nn) {
+      // vegetation: green over red and blue (cream paving and plaster pass the first test, never the second)
+      float green = smoothstep(0.0, 0.04, c.g - max(c.r, c.b) * 0.85) * smoothstep(0.0, 0.03, c.g - c.r);
+      float lum = dot(c, vec3(0.3, 0.59, 0.11));
+      vec3 veg = mix(vec3(lum), c, 0.5) * vec3(0.66, 0.68, 0.50);
+      float grain = 0.86 + 0.14 * vn(vXY * 0.9) + 0.10 * vn(vXY * 2.7) + 0.08 * vn(vXY * 7.0) + 0.10 * (vn(vXY * 0.11) - 0.5);
+      c = mix(c, veg * grain, green);
+      float yel = 0.5 * (c.r + c.g) - c.b, sandW = smoothstep(0.68, 0.74, lum);
+      float earth = smoothstep(0.22, 0.32, yel) * (1.0 - sandW) * (1.0 - green);
+      float pat = vw(vXY * 0.035) - 0.5, mid = vw(vXY * 0.14 + 9.0) - 0.5, fine = vw(vXY * 2.3) - 0.5;
+      vec3 soil = mix(vec3(lum), c, 0.8) * vec3(0.62, 0.56, 0.47);
+      soil *= 1.0 + 0.5 * pat + 0.28 * mid + 0.16 * fine;
+      soil = mix(soil, soil * vec3(0.82, 0.95, 0.62), smoothstep(0.1, 0.4, vw(vXY * 0.02 + 5.0) - 0.15) * 0.6); // greener where it holds water
+      c = mix(c, soil, earth);
+      float wet = smoothstep(0.0, 0.5, texture2D(waterMask, vUv, 5.0).r) * 0.28 * water;
+      vec3 sand = mix(vec3(lum), c, 0.85) * vec3(0.93, 0.9, 0.84) * (1.0 + 0.16 * fine + 0.1 * (vw(vXY * 9.0) - 0.5)) * (1.0 - wet);
+      c = mix(c, sand, sandW * (1.0 - green));
+      c *= 0.97 + 0.06 * vn(vXY * 6.0);
+      // crags (> ~37 deg): limestone, with strata and cracks
+      float crag = smoothstep(0.8, 0.6, nn.z);
+      if (crag > 0.0) {
+        vec3 base = mix(vec3(dot(vec3(0.42, 0.40, 0.36), vec3(0.3, 0.59, 0.11))), vec3(0.42, 0.40, 0.36), 0.5) * vec3(1.02, 1.0, 0.95);
+        vec2 along = normalize(vec2(-nn.y, nn.x) + 1e-4);
+        float strata = vn(vec2(dot(vXY, along) * 0.15, (vXY.x + vXY.y) * 0.02) + vec2(0.0, vn(vXY * 0.5) * 2.0));
+        float cracks = smoothstep(0.08, 0.0, abs(vn(vXY * 0.9) - 0.5)) * 0.35;
+        c = mix(c, base * (0.78 + 0.32 * strata + 0.12 * vn(vXY * 4.0)) * (1.0 - cracks), crag);
+      }
+      vec3 wm = texture2D(waterMask, vUv).rgb * water;
+      float ripple = pow(texture2D(waterSwatch, vXY / 128.0).r * 2.0, 2.2);
+      float depth = smoothstep(0.55, 1.0, texture2D(waterMask, vUv, 6.0).r);
+      vec2 wp = vec2(dot(vXY, vec2(0.8, 0.6)), dot(vXY, vec2(-0.6, 0.8)));
+      float r1 = vw(vec2(wp.x * 0.1, wp.y * 0.38)) * 0.65 + vw(vec2(wp.x * 0.23 + 3.0, wp.y * 0.9)) * 0.35;
+      float r2 = 1.0 - abs(2.0 * vw(vec2(wp.x * 0.22 + 7.0, wp.y * 1.05)) - 1.0);
+      float slow = vw(vec2(wp.x * 0.05, wp.y * 0.12));
+      float crest = smoothstep(0.58, 0.78, r1) * (0.5 + 0.5 * r2);
+      vec3 seaCol = mix(vec3(0.16, 0.50, 0.52), vec3(0.07, 0.30, 0.45), depth);
+      seaCol *= 0.8 + 0.3 * slow + 0.12 * r2;
+      seaCol = mix(seaCol, vec3(0.70, 0.84, 0.86), crest * 0.30);
+      c = mix(c, pow(seaCol, vec3(2.2)), wm.r);
+      c = mix(c, pow(vec3(0.24, 0.42, 0.45), vec3(2.2)) * ripple, wm.g); // lakes and rivers: deep, slightly green teal
+      c = mix(c, pow(vec3(0.36, 0.80, 0.88), vec3(2.2)) * mix(1.0, ripple, 0.5), wm.b); // pools: bright, calmer
+      return c;
+    }
+#endif
     void main() {
       vec3 n = normalize(vNormal);
       float shade = clamp(1.0 + 1.0 * (dot(n, sun) - sun.z), 0.80, 1.15); // capped: ramps and stair pits in the DGM stay readable
       shade = mix(shade, 1.0 + (shade - 1.0) * 0.3, texture2D(damp, vUv).r); // construction sites: spoil heaps, not blobs
+#ifdef REAL
+      gl_FragColor = vec4(pow(realGround(pow(texture2D(map, vUv).rgb, vec3(2.2)), n), vec3(1.0 / 2.2)) * shade, 1.0);
+#else
       gl_FragColor = vec4(texture2D(map, vUv).rgb * shade, 1.0);
+#endif
     }`,
-  uniforms: { map: { value: groundTexture }, damp: { value: NO_DAMP }, sun: { value: SUN } },
+  uniforms: { map: { value: groundTexture }, damp: { value: NO_DAMP }, sun: { value: SUN }, waterMask: { value: waterMask }, waterSwatch: { value: waterSwatch }, water: { value: 1 } },
 });
 const groundMesh = new THREE.Mesh(new THREE.BufferGeometry(), MINE ? flatMaterial(groundTexture, false) : STYLED ? hillshadeMaterial : new THREE.MeshBasicMaterial({ map: groundTexture }));
 scene.add(groundMesh);
@@ -168,6 +246,76 @@ function sweep(tx: number, ty: number, lo: number, hi: number) {
   return [Math.min(...xs) - m, Math.min(...ys) - m, Math.max(...xs) + m, Math.max(...ys) + m];
 }
 
+/** Realistic view: the water over a tile (sea blurred 2 m into the shore, lakes 0.5 m, streams, pools crisp). */
+/** A ring cut to the box (Sutherland–Hodgman): a canvas fill breaks past ~32,000 px, and the sea is closed 30 km offshore. */
+function clipToBox(ring: P2[], [x0, y0, x1, y1]: number[]): P2[] {
+  let out = ring;
+  for (const [axis, v, keep] of [[0, x0, 1], [0, x1, -1], [1, y0, 1], [1, y1, -1]] as Array<[0 | 1, number, 1 | -1]>) {
+    const src = out, inside = (p: P2) => (p[axis] - v) * keep >= 0;
+    out = [];
+    for (let i = 0; i < src.length; i++) {
+      const a = src[i], b = src[(i + 1) % src.length];
+      if (inside(a)) out.push(a);
+      if (inside(a) !== inside(b)) { const t = (v - a[axis]) / (b[axis] - a[axis]); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+    }
+  }
+  return out;
+}
+
+function drawWaterMask(visible: Feature[], [x0, y0, x1, y1]: number[]) {
+  const m = 0.5, w = Math.ceil((x1 - x0) / m), h = Math.ceil((y1 - y0) / m);
+  // a new canvas and GPU texture for every tile: nothing of the previous tile's water can carry over
+  waterMask.dispose();
+  const cv = Object.assign(document.createElement("canvas"), { width: w, height: h });
+  waterMask = new THREE.CanvasTexture(cv);
+  hillshadeMaterial.uniforms.waterMask.value = waterMask;
+  const ctx = cv.getContext("2d")!;
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, w, h);
+  ctx.globalCompositeOperation = "lighter";
+  const trace = (pts: P2[]) => pts.forEach(([x, y], i) => (i ? ctx.lineTo((x - x0) / m, (y1 - y) / m) : ctx.moveTo((x - x0) / m, (y1 - y) / m)));
+  const fill = (kinds: string[], colour: string, blur: number) => {
+    ctx.fillStyle = colour; ctx.filter = blur ? `blur(${blur}px)` : "none";
+    for (const f of visible) if (kinds.includes(f.k) && f.r) {
+      ctx.beginPath();
+      for (const ring of f.r) { const r = clipToBox(ring, [x0 - 20, y0 - 20, x1 + 20, y1 + 20]); if (r.length >= 3) trace(r); }
+      ctx.fill("evenodd");
+    }
+  };
+  fill(["sea"], "#f00", 4);
+  // piers and pontoons stand out of the water: no sea shader on their strip
+  ctx.globalCompositeOperation = "source-over"; ctx.filter = "none"; ctx.strokeStyle = "#000"; ctx.lineCap = "butt"; ctx.lineJoin = "miter";
+  for (const f of visible) if (f.k === "pier" && f.l && f.w) { ctx.lineWidth = f.w / m; ctx.beginPath(); trace(f.l); ctx.stroke(); }
+  ctx.globalCompositeOperation = "lighter";
+  fill(["water"], "#0f0", 1);
+  ctx.strokeStyle = "#0f0"; ctx.lineCap = ctx.lineJoin = "round";
+  for (const f of visible) if (f.k === "stream" && f.l && f.w) { ctx.lineWidth = f.w / m; ctx.beginPath(); trace(f.l); ctx.stroke(); }
+  fill(["pool"], "#00f", 0);
+  ctx.filter = "none"; ctx.globalCompositeOperation = "source-over";
+  waterMask.needsUpdate = true;
+  if (!(waterSwatch.image as HTMLCanvasElement).width) swellSwatch();
+}
+
+/** A seamless 128 m swell pattern (0.25 m cells): four octaves of periodic value noise around mid grey. */
+function swellSwatch() {
+  const n = 512, image = Object.assign(document.createElement("canvas"), { width: n, height: n }), ctx = image.getContext("2d")!;
+  const img = ctx.createImageData(n, n), d = img.data;
+  const rand = (x: number, y: number) => Math.abs(Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1;
+  const lattice = (p: number, x: number, y: number) => rand(((x % p) + p) % p + 17 * p, ((y % p) + p) % p + 31 * p);
+  const noise = (p: number, u: number, v: number) => { // period p cells over the swatch: seamless when repeated
+    const x = u * p, y = v * p, i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    const a = lattice(p, i, j), b = lattice(p, i + 1, j), c = lattice(p, i, j + 1), e = lattice(p, i + 1, j + 1);
+    return (a * (1 - sx) + b * sx) * (1 - sy) + (c * (1 - sx) + e * sx) * sy - 0.5;
+  };
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const u = x / n, v = y / n, w = noise(8, u, v) * 0.25 + noise(64, u, v) * 0.3 + noise(160, u, v) * 0.3 + noise(512, u, v) * 0.25;
+    const i = (y * n + x) * 4;
+    d[i] = d[i + 1] = d[i + 2] = Math.max(0, Math.min(255, Math.round(128 + 55 * w))); d[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  waterSwatch.image = image;
+  waterSwatch.needsUpdate = true;
+}
+
 function buildGround(tx: number, ty: number, data?: TileObjects) {
   const [x0, y0, x1, y1] = footprint(tx, ty);
   // texture
@@ -185,9 +333,10 @@ function buildGround(tx: number, ty: number, data?: TileObjects) {
   const shadows = { b: [...(data?.b ?? []), ...(data?.m ?? []).filter((m) => !m[9] || m[9] < 2).map((m) => [m[4], m[5], m[0], null] as [P2[], number, number, null])], t: data?.t ?? [], s: data?.s ?? [] };
   const ctx = cv.getContext("2d")!;
   // regions with cast shadows (post pass) skip the short contact shadows, which would point the same way
-  drawGround(ctx, bridges.length ? visible.filter((f) => !bridges.includes(f)) : visible, [x0, y0, x1, y1], GROUND_MPT, SHADOWS ? { b: [], t: [] } : shadows, ground, STYLED ? SHADOW : undefined, STYLED && STYLE.lawns, false, STYLED && STYLE.waterDetail, STYLED && STYLE.repaint, STYLED && STYLE.pathInk, STYLED ? STYLE.treeShadow : null);
+  drawGround(ctx, bridges.length ? visible.filter((f) => !bridges.includes(f)) : visible, [x0, y0, x1, y1], GROUND_MPT, SHADOWS ? { b: [], t: [] } : shadows, ground, STYLED ? SHADOW : undefined, STYLED && STYLE.lawns, false, STYLED && STYLE.waterDetail, STYLED && STYLE.repaint, STYLED && STYLE.pathInk, STYLED ? STYLE.treeShadow : null, STYLED && STYLE.landCover, STYLED && (STYLE.repaint || !!STYLE.railLook));
   buildDecks(ctx, bridges, [x0, y0, x1, y1], w, h, visible.filter((f) => !f.b && f.l && (f.k === "rail" || ["highway", "street", "lane", "dirtroad"].includes(f.k))));
   if (STYLED) deckShadows(ctx, data);
+  if (REAL) drawWaterMask(visible, [x0, y0, x1, y1]);
   if (YARDS) yardShadows(ctx, data?.y ?? []);
   groundTexture.needsUpdate = true;
   if (SITES) buildSites(visible.filter((f) => f.k === "construction"), [x0, y0, x1, y1], w, h);
@@ -250,6 +399,7 @@ deckTexture.colorSpace = THREE.NoColorSpace;
 deckTexture.anisotropy = renderer.capabilities.getMaxAnisotropy();
 const deckMaterial = hillshadeMaterial.clone();
 deckMaterial.uniforms.map = { value: deckTexture };
+deckMaterial.uniforms.water = { value: 0 }; // realistic view: a deck is never water
 deckMaterial.uniforms.damp = { value: NO_DAMP };
 deckMaterial.side = THREE.DoubleSide;
 /** deck edges: concrete, lit like the hillshade (sunlit side brighter) */
@@ -291,7 +441,7 @@ function buildDecks(ctx: CanvasRenderingContext2D, osmBridges: Feature[], [x0, y
   const cv = deckTexture.image as HTMLCanvasElement;
   if (w !== cv.width || h !== cv.height) deckTexture.dispose();
   cv.width = w; cv.height = h;
-  drawGround(cv.getContext("2d")!, bridges, [x0, y0, x1, y1], GROUND_MPT, { b: [], t: [] }, ground, SHADOW, false, BRIDGE_DETAIL, false, STYLED && STYLE.repaint);
+  drawGround(cv.getContext("2d")!, bridges, [x0, y0, x1, y1], GROUND_MPT, { b: [], t: [] }, ground, SHADOW, false, BRIDGE_DETAIL, false, STYLED && STYLE.repaint, false, null, false, STYLED && (STYLE.repaint || !!STYLE.railLook));
   deckTexture.needsUpdate = true;
   // what a pier must not stand on: the roads and rails under the decks
   const onWay = (x: number, y: number) => under.some((f) => {
@@ -1586,7 +1736,7 @@ function roofFurniture(o: Out, planes: Plane[], footprint: P2[], walls: number[]
     const [ax, ay] = footprint[i], [bx, by] = footprint[(i + 1) % footprint.length], L = Math.hypot(bx - ax, by - ay);
     if (L > best) { best = L; axis = Math.atan2(by - ay, bx - ax); }
   }
-  const solar = rnd() < (style === 4 ? 0.4 : ZG ? 0.06 : 0.22), parapetH = 0.45 + 0.6 * rnd(), hall = style === 4;
+  const solar = rnd() < (style === 4 ? 0.4 : ZG ? 0.06 : STYLE.solarRoofs), parapetH = 0.45 + 0.6 * rnd(), hall = style === 4;
   const total = planes.reduce((t, q) => t + q.area, 0), flatShare = planes.filter((q) => q.n[2] > 0.97).reduce((t, q) => t + q.area, 0) / total;
   const taken = new Set<string>();
   const cell = (x: number, y: number) => `${Math.floor(x * 2)},${Math.floor(y * 2)}`;
@@ -1986,6 +2136,12 @@ function parkingDeck(o: Out, ring: P2[], z: number, rnd: () => number) {
     if (ins(u, v, 1.6)) { const [x, y] = toW(u, v); prism(o, x, y, z, 3.2, 3.2, 3.0, 3.0, t, [0.80, 0.79, 0.76]); break; } // stairs / lift
 }
 
+/** A colour pulled toward its own grey (`keep` of its saturation left), then tinted. */
+const grade = (c: number[], keep: number, tint: number[]) => {
+  const l = 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+  return c.map((v, k) => (l + (v - l) * keep) * tint[k]);
+};
+
 /** LoD2 meshes into the shared building arrays (flat-shaded triangles; walls carry facade coordinates). */
 function addMeshes(data: TileObjects, pos: number[], nor: number[], col: number[], fac: number[], kin: number[], frm: number[], grd: number[]) {
   const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
@@ -1997,6 +2153,11 @@ function addMeshes(data: TileObjects, pos: number[], nor: number[], col: number[
     // Zagreb: tile from orange-red to brown per building (new and old tile, different works)
     if (ZG && !osmRoof && roofKind < 20) { const t = (seed % 89) / 89; tileRoof = tileRoof.map((v, i) => v * (1 - 0.3 * t) + [0.56, 0.33, 0.24][i] * 0.3 * t); }
     const flatRoof = (osmRoof && roofKind % 10 !== 6 ? osmRoof : ROOFS[roofKind % 10]).map((v) => v * (1 + 0.08 * j));
+    if (REAL) { // the realistic view: weathered plaster and tile, less saturated than the drawn palette
+      w.splice(0, 3, ...grade(w, 0.55, [0.97, 0.95, 0.92]));
+      tileRoof = grade(tileRoof, 0.75, [1, 1, 1]);
+      flatRoof.splice(0, 3, ...grade(flatRoof, 0.75, [1, 1, 1]));
+    }
     const rnd = mulberry(seed * 7919 + 1);
     // style in the integer part, the building's facade variation in the fraction (buildingMaterial)
     const kind = 10 + style + 0.05 + 0.9 * mulberry(seed * 104729 + 7)();
@@ -2140,10 +2301,10 @@ function buildObjects(data: TileObjects) {
     geo.setAttribute("grid", new THREE.Float32BufferAttribute(grd, 4));
     objects.add(new THREE.Mesh(geo, buildingMaterial));
   }
-  if (data.t.length && STYLED && STYLE.richTrees) objects.add(...richTrees(data.t, ground, treeMaterial, SUN));
-  if (data.s?.length && STYLED && (STYLE.richTrees || STYLE.gardens)) objects.add(...richBushes(data.s, ground, SUN));
+  if (data.t.length && STYLED && STYLE.richTrees) objects.add(...richTrees(data.t, ground, treeMaterial, SUN, FLORA[STYLE.treeSpecies], REAL));
+  if (data.s?.length && STYLED && (STYLE.richTrees || STYLE.gardens)) objects.add(...richBushes(data.s, ground, SUN, REAL));
   // plain crowns unless rich bushes took this branch before (kept as it was for presets with richTrees)
-  if (!(data.s?.length && STYLED && STYLE.richTrees) && data.t.length) {
+  if (!(STYLED && STYLE.richTrees && (data.s?.length || STYLE.landCover)) && data.t.length) {
     const crowns = new THREE.InstancedMesh(STYLED ? CROWN : new THREE.IcosahedronGeometry(1, 2), treeMaterial, data.t.length);
     const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 6).rotateX(Math.PI / 2).translate(0, 0, 0.5), treeMaterial, data.t.length);
     const m = new THREE.Matrix4(), c = new THREE.Color(), bark = STYLED && STYLE.repaint ? new THREE.Color(0.40, 0.31, 0.23) : new THREE.Color(0.45, 0.36, 0.28);
@@ -2197,7 +2358,7 @@ const colorTarget = new THREE.WebGLRenderTarget(SIZE, SIZE, {
 });
 const postMaterial = new THREE.ShaderMaterial({
   vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
-  fragmentShader: /* glsl */ `
+  fragmentShader: /* glsl */ `${REAL ? "#define REAL" : ""}
     uniform sampler2D tColor, tDepth, tShadow;
     uniform float near, far, px, size;   // px: metres per supersampled pixel
     uniform bool shadows;                 // cast sun shadows (preset castShadow): tShadow is the depth seen from the sun
@@ -2261,6 +2422,10 @@ const postMaterial = new THREE.ShaderMaterial({
         }
       }
       c *= 1.0 - aoStrength * occ;
+#ifdef REAL
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0); // the realistic view: ambient occlusion only, no ink or paper
+      return;
+#endif
       c = mix(c, c * vec3(0.42, 0.40, 0.42), edge * inkStrength);
       // paper: soft blotches over a few hundred art pixels + fine grain, continuous across tiles
       vec2 g = origin + vec2(vUv.x, 1.0 - vUv.y) * size / ss;
@@ -2278,7 +2443,7 @@ const postMaterial = new THREE.ShaderMaterial({
     tShadow: { value: null }, shadows: { value: false }, sunMatrix: { value: new THREE.Matrix4() },
     camPos: { value: new THREE.Vector3() }, camRight: { value: new THREE.Vector3() }, camUp: { value: new THREE.Vector3() },
     camDir: { value: new THREE.Vector3() }, sun: { value: SUN.clone() }, halfW: { value: 1 },
-    shade: { value: new THREE.Vector3(...(STYLE.castShadow ?? [1, 1, 1])) },
+    shade: { value: new THREE.Vector3(...(CAST ?? [1, 1, 1])) },
     inkStrength: { value: STYLE.ink.strength }, inkFrom: { value: STYLE.ink.from }, inkTo: { value: STYLE.ink.to }, aoStrength: { value: STYLE.ink.ao }, creaseInk: { value: STYLE.creaseInk },
   },
   depthTest: false, depthWrite: false,
@@ -2350,12 +2515,68 @@ function placeCamera(tx: number, ty: number) {
 }
 
 /** `casters`: the tile's objects and its neighbours' (render.ts, presets with cast shadows): they shadow this tile too. */
+/** Canopy heights (cm above bare earth per 2 m cell, row 0 south) written by ground.ts (preset landCover). */
+type CanopyGrid = { w: number; h: number; m: number; x0: number; y0: number; cm: Uint16Array };
+let canopyGrid: CanopyGrid | null | undefined;
+async function realCanopy(): Promise<CanopyGrid | null> {
+  if (canopyGrid !== undefined) return canopyGrid;
+  try {
+    const meta = await (await fetch("/ground/canopy.json")).json(), buf = await (await fetch("/ground/canopy.bin")).arrayBuffer();
+    canopyGrid = { ...meta, cm: new Uint16Array(buf) };
+  } catch { canopyGrid = null; }
+  return canopyGrid!;
+}
+
+/**
+ * Realistic view: the measured canopy as plants, where no crown or building stands: a shrub on every 2 m cell under
+ * 4 m (maquis), an extra crown on every other cell above it (woods read as one dark mass, as aerial photos show them).
+ */
+function withCanopy(d: TileObjects, g: CanopyGrid, [x0, y0, x1, y1]: number[]): TileObjects {
+  const rand = (a: number, b: number) => Math.abs(Math.sin(a * 12.9898 + b * 78.233) * 43758.5453) % 1;
+  const CELL = 10, near = new Map<string, Array<[number, number, number]>>(), rings = new Map<string, P2[][]>();
+  const key = (x: number, y: number) => `${Math.floor(x / CELL)}_${Math.floor(y / CELL)}`;
+  for (const [x, y, r] of d.t) (near.get(key(x, y)) ?? near.set(key(x, y), []).get(key(x, y))!).push([x, y, r]);
+  for (const ring of [...d.b.map((b) => b[0]), ...(d.m ?? []).map((m) => m[4])]) if (ring?.length) {
+    const xs = ring.map((q) => q[0]), ys = ring.map((q) => q[1]);
+    for (let i = Math.floor(Math.min(...xs) / CELL); i <= Math.floor(Math.max(...xs) / CELL); i++)
+      for (let j = Math.floor(Math.min(...ys) / CELL); j <= Math.floor(Math.max(...ys) / CELL); j++) (rings.get(`${i}_${j}`) ?? rings.set(`${i}_${j}`, []).get(`${i}_${j}`)!).push(ring);
+  }
+  const inRing = (x: number, y: number, r: P2[]) => {
+    let c = false;
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) if (r[i][1] > y !== r[j][1] > y && x < ((r[j][0] - r[i][0]) * (y - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c;
+    return c;
+  };
+  const taken = (x: number, y: number) => {
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++)
+      for (const [tx, ty, r] of near.get(`${Math.floor(x / CELL) + i}_${Math.floor(y / CELL) + j}`) ?? []) if (Math.hypot(tx - x, ty - y) < r * 1.05) return true;
+    return (rings.get(key(x, y)) ?? []).some((r) => inRing(x, y, r));
+  };
+  const t = [...d.t], s = [...(d.s ?? [])];
+  const i0 = Math.max(0, Math.floor((x0 - g.x0) / g.m)), i1 = Math.min(g.w - 1, Math.ceil((x1 - g.x0) / g.m));
+  const j0 = Math.max(0, Math.floor((y0 - g.y0) / g.m)), j1 = Math.min(g.h - 1, Math.ceil((y1 - g.y0) / g.m));
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const hm = g.cm[j * g.w + i] / 100;
+    if (hm < 0.7) continue;
+    const x = g.x0 + (i + 0.5) * g.m + (rand(i, j) - 0.5) * 0.8, y = g.y0 + (j + 0.5) * g.m + (rand(j, i) - 0.5) * 0.8;
+    if (x < x0 || x > x1 || y < y0 || y > y1 || taken(x, y)) continue;
+    if (hm < 4) { const r = Math.min(1.5, 0.7 + hm * 0.22); s.push([x, y, r, Math.max(hm, r * 1.2)]); }
+    else if ((i + j) % 2 === 0) t.push([x, y, 1.9, hm - 1.9 * 0.85]);
+  }
+  return { ...d, t, s };
+}
+
 async function renderTile(tx: number, ty: number, data?: TileObjects, casters?: TileObjects) {
   // ?profile=1 (render.ts --profile): time each pass; gl.finish() waits for the GPU, so only when asked
   const gl = renderer.getContext(), ms: Record<string, number> = {};
   let tp = performance.now();
   const lap = (k: string) => { if (!PROFILE) return; gl.finish(); const n = performance.now(); ms[k] = Math.round(n - tp); tp = n; };
   placeCamera(tx, ty);
+  const canopy = REAL ? await realCanopy() : null;
+  if (canopy) {
+    const [x0, y0, x1, y1] = footprint(tx, ty), dx = x1 - x0, dy = y1 - y0;
+    if (data) data = withCanopy(data, canopy, [x0, y0, x1, y1]);
+    if (casters) casters = withCanopy(casters, canopy, [x0 - dx, y0 - dy, x1 + dx, y1 + dy]);
+  }
   sites.visible = true;
   buildObjects((SHADOWS && casters) || data || { b: [], t: [] });
   lap("objects");

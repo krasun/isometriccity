@@ -79,9 +79,10 @@ export interface Region {
    * Viewer effects (web/src/scripts): fly, a biplane to fly over the map (fly.ts; a button and F take off and
    * land); clouds, their shadows drifting over the map (clouds.ts); search, a box finding streets and places by
    * name (search.ts; export.ts writes the index); edgeClouds, the map lying in a sea of cloud instead of fading into
-   * the dark page, on by default where set (edgeclouds.ts; the cloud button, C or `?edgeclouds` switch them on any region).
+   * the dark page, on by default where set (edgeclouds.ts; the cloud button, C or `?edgeclouds` switch them on any region);
+   * guide, a side panel of the region's landmarks and neighbourhoods (guide.ts; the data in guides.ts).
    */
-  effects?: { fly?: boolean; clouds?: boolean; search?: boolean; edgeClouds?: boolean };
+  effects?: { fly?: boolean; clouds?: boolean; search?: boolean; edgeClouds?: boolean; guide?: boolean };
   /** AVIF encoder for the region's tiles (export.ts; default quality 50, effort 4). Changing it re-encodes and
    *  re-uploads every tile of the region. */
   avif?: { quality: number; effort: number };
@@ -101,6 +102,7 @@ export interface Region {
    * `foreground` (styled look): the render also writes a pixel-exact mask of what stands higher than a car (crowns,
    * walls and roofs above ~2.5 m) for the "fg" tile layer drawn back over the vehicles (foreground.ts). Every region
    * has that layer; without this flag export makes the mask from the height pass (fgmask.ts, edges ~4 px soft).
+   * `walkers`: people strolling on the pavements within `r` m of a point or along a line ([lat, lon]…; walkers.ts).
    */
   life?: {
     vehicles?: "detailed";
@@ -110,6 +112,7 @@ export interface Region {
     /** horse-drawn carriages walking round a closed loop of [lat, lon] (carriages.ts: Kraków's dorożki round Rynek Główny) */
     carriages?: { loop: Array<[number, number]>; count: number };
     parakeets?: boolean;
+    walkers?: Array<{ name: string; path: Array<[number, number]>; r: number }>;
   };
   /** The viewer's lowest pixel ratio (web map.ts, OpenSeadragon `minPixelRatio`; default 0.8): lower loads coarser
    *  tiles sooner while moving. */
@@ -135,6 +138,8 @@ export interface Region {
    * Unset: OSM buildings and trees, Copernicus GLO-30 terrain.
    */
   sources?: SourceId;
+  /** sources "campania": the old town ([lat, lon] ring), whose roofs are older, darker tile. */
+  oldTown?: Array<[number, number]>;
   /** sources "gugik": TERYT codes of the powiats (counties) whose buildings the areas need, e.g. ["1219"]. */
   teryt?: string[];
   /**
@@ -160,7 +165,15 @@ export interface Region {
     add?: Array<[number, number, number, number]>;
     /** Box [s, w, n, e] the relations are cut to (a mountain beyond the height pass's range stays out). */
     clip?: [number, number, number, number];
+    /** Hand-drawn rings ([lat, lon]…), for a shape no boundary gives (a town cut out of its municipality). */
+    polygons?: Array<Array<[number, number]>>;
+    /** Width (art px) of the fade ramp inside the edge; default 1800. */
+    fadePx?: number;
   };
+  /** world.json lists the region as one area, however many areas were exported. */
+  oneArea?: boolean;
+  /** Render and export the colour tiles at this multiple of the art pixel (2: one more zoom level, four times the pixels). */
+  detail?: 2;
 }
 
 /** [lat, lon] or [lat, lon, metres above the field (default `agl`)] */

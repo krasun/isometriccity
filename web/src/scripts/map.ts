@@ -3,6 +3,7 @@ import OpenSeadragon from "openseadragon";
 import type { Traffic } from "./traffic.ts";
 import type { Trains } from "./trains.ts";
 import type { Cats } from "./cats.ts";
+import type { Walkers } from "./walkers.ts";
 import type { Planes, Parrots, Pigeons, Airport, LightAircraft, Signs } from "./sky.ts";
 import type { AirportTraffic } from "./airport.ts";
 import type { Pigeons as PeckingPigeons } from "./pigeons.ts";
@@ -14,12 +15,14 @@ import type { Clouds } from "./clouds.ts";
 import type { EdgeClouds } from "./edgeclouds.ts";
 import type { SearchItem } from "./search.ts";
 import { CAMERA, ecefToEnu, llhToEcef, llhToPixel, useRegion } from "../../../pipeline/src/camera.ts";
+import { GUIDES } from "../../../pipeline/src/guides.ts";
 import { CITIES, REGIONS, citySite } from "../../../pipeline/src/places.ts";
 declare const __TILES_ORIGIN__: string; // TILES_ORIGIN from .env, injected by astro.config.mjs
 
 interface World {
   tile_size: number;
   native_zoom: number;
+  detail?: number;
   min_zoom: number;
   bounds: [[number, number], [number, number]]; // [[y0, x0], [y1, x1]] global art px
   origin: [number, number];                     // global px of image (0, 0)
@@ -31,7 +34,7 @@ interface World {
   layers: { photo: number; art: number };
   attributions: string[];
   /** content-hashed data files (absent in data exported before them: then the legacy names) */
-  files?: { "tiles-map"?: string; "tiles-photo"?: string; "tiles-fg"?: string; "tiles-height"?: string; borders?: string; labels?: string; roads?: string; trains?: string; cranes?: string; airport?: string; mine?: string; search?: string };
+  files?: { "tiles-map"?: string; "tiles-photo"?: string; "tiles-fg"?: string; "tiles-fg-photo"?: string; "tiles-height"?: string; borders?: string; labels?: string; roads?: string; trains?: string; cranes?: string; airport?: string; mine?: string; search?: string };
   format?: string;
 }
 type Index = Record<number, Record<string, string>>; // zoom → "x_y" → content hash
@@ -65,17 +68,18 @@ const [borders, mapIndex] = await Promise.all([json<Border[]>(files.borders ?? "
 let labels: Array<[string, string, number, number]> = [];
 if (files.labels) json<typeof labels>(files.labels).then((l) => (labels = l));
 const [ox, oy] = world.origin;
-const TS = world.tile_size, NZ = world.native_zoom;
+const TS = world.tile_size, NZ = world.native_zoom, DETAIL = world.detail ?? 1;
 
 /** Sparse pyramid in global tile indices, exposed to OpenSeadragon with a non-negative origin. */
 function tileSource(layer: string, have: Index) {
   const global = (level: number, x: number, y: number) => {
-    const span = TS * 2 ** (NZ - level);
+    const span = (TS / DETAIL) * 2 ** (NZ - level);
     return [x + Math.round(ox / span), y + Math.round(oy / span)];
   };
   return {
     width: world.size[0], height: world.size[1], tileSize: TS, tileOverlap: 0,
     minLevel: world.min_zoom, maxLevel: NZ,
+    getLevelScale: (level: number) => DETAIL * 2 ** (level - NZ),
     getTileUrl: (level: number, x: number, y: number) => {
       const [tx, ty] = global(level, x, y);
       return `${BASE}/tiles/${layer}/${level}/${tx}/${ty}.${EXT}?v=${have[level]?.[`${tx}_${ty}`]}`; // immutable URL per content
@@ -174,16 +178,20 @@ const globalToViewport = (x: number, y: number) => base().imageToViewportCoordin
 let showBorders = false, showTraffic = true;
 const heading = (world.camera.headingDeg * Math.PI) / 180;
 let trains: Trains | null = null;
+let walkers: Walkers | null = null;
 let traffic: Traffic | null = null, cats: Cats | null = null, parrots: Parrots | null = null, pigeons: Pigeons | null = null, planes: Planes | null = null;
 /** pigeons pecking on a square and taking off (life.pigeons; pigeons.ts), apart from the flocks wheeling over squares (sky.ts) */
 let pecking: PeckingPigeons | null = null;
 /** Kraków's dorożki round Rynek Główny (life.carriages; carriages.ts) */
 let carriages: Carriages | null = null;
 /** what stands higher than a car, drawn back over the vehicles (export.ts "fg"; AVIF only) */
-let foreground: Foreground | null = null;
-if (modern && files["tiles-fg"]) json<FgIndex>(files["tiles-fg"]).then((index) => {
-  foreground = new Foreground(index, (z, x, y, v) => `${BASE}/tiles/fg/${z}/${x}/${y}.${EXT}?v=${v}`, TS, NZ, world.min_zoom);
-});
+let foreground: Foreground | null = null, photoForeground: Foreground | null = null;
+const loadForeground = (layer: "fg" | "fg-photo", set: (f: Foreground) => void) => {
+  const file = files[`tiles-${layer}`];
+  if (modern && file) json<FgIndex>(file).then((index) => set(new Foreground(index, (z, x, y, v) => `${BASE}/tiles/${layer}/${z}/${x}/${y}.${EXT}?v=${v}`, TS, NZ, world.min_zoom, DETAIL)));
+};
+loadForeground("fg", (f) => (foreground = f));
+loadForeground("fg-photo", (f) => (photoForeground = f));
 // a salt mine's levels under the town (Wieliczka; mine.ts): a lift panel, each level its own layer
 let mine: Mine | null = null;
 if (modern && files.mine) Promise.all([import("./mine.ts"), json<MineData>(files.mine)]).then(([{ Mine: MineView }, data]) => {
@@ -235,6 +243,16 @@ const effects = REGIONS[REGION]?.effects ?? {};
 // cloud shadows drifting over the map (effects.clouds; clouds.ts)
 let clouds: Clouds | null = null;
 if (effects.clouds) import("./clouds.ts").then(({ Clouds: C }) => { clouds = new C(world.enu2px); Object.assign(window as object, { __clouds: clouds }); });
+// the region's landmarks and neighbourhoods in a side panel (effects.guide; guide.ts, pipeline/src/guides.ts)
+let guide: import("./guide.ts").Guide | null = null;
+if (effects.guide && GUIDES[REGION]) import("./guide.ts").then(({ Guide }) => {
+  guide = new Guide(GUIDES[REGION], { go: goTo, project: (lat, lon, msl) => llhToPixel(lat, lon, msl + REGIONS[REGION].geoidM) });
+  viewer.addHandler("canvas-click", (e) => {
+    const dpr = window.devicePixelRatio || 1, ev = e as unknown as { quick: boolean; position: { x: number; y: number }; preventDefaultAction: boolean };
+    if (ev.quick && guide?.click(ev.position.x * dpr, ev.position.y * dpr, toScreen, dpr)) ev.preventDefaultAction = true;
+  });
+  Object.assign(window as object, { __guide: guide });
+});
 // clouds framing the map's edge, a pale sky behind it (edgeclouds.ts): on where the region asks for them (effects.edgeClouds)
 // or with ?edgeclouds; the cloud button in the corner (or C) switches them on any region, remembered in this browser
 let edgeClouds: EdgeClouds | null = null, edgeCloudsOn = false, edgeCloudsLoading: Promise<string> | null = null;
@@ -258,7 +276,7 @@ function setEdgeClouds(on: boolean, remember: boolean) {
       const [x, y] = key.split("_").map(Number);
       return { x, y, url: `${BASE}/tiles/map/${L}/${x}/${y}.${EXT}?v=${v}` };
     });
-    edgeClouds = await E.create(tiles, TS * 2 ** (NZ - L), world.enu2px);
+    edgeClouds = await E.create(tiles, (TS / DETAIL) * 2 ** (NZ - L), world.enu2px);
     return SKY;
   });
   edgeCloudsLoading.then((sky) => { if (edgeCloudsOn) mapEl.style.background = sky; }, (err) => {
@@ -287,12 +305,12 @@ function loadAnimations() {
   if (animationsRequested) return;
   animationsRequested = true;
   Promise.all([
-    import("./traffic.ts"), import("./cats.ts"), import("./sky.ts"), import("./roads.ts"), import("./pigeons.ts"),
+    import("./traffic.ts"), import("./cats.ts"), import("./sky.ts"), import("./roads.ts"), import("./pigeons.ts"), import("./walkers.ts"),
     fetch(`${BASE}/data/${files.roads ?? "roads.json"}`).then((r) => (r.ok ? r.json() : [])),
     files.trains ? Promise.all([import("./trains.ts"), fetch(`${BASE}/data/${files.trains}`).then((r) => (r.ok ? r.json() : null))]) : null,
     files.airport ? Promise.all([import("./airport.ts"), fetch(`${BASE}/data/${files.airport}`).then((r) => (r.ok ? r.json() : null))]) : null,
     REGIONS[REGION]?.life?.carriages ? import("./carriages.ts") : null,
-  ]).then(([{ Traffic }, { Cats }, { Planes, Parrots, Pigeons, LightAircraft, Signs }, { decodeRoads }, { Pigeons: Pecking }, data, rail, taxi, carriagesModule]) => {
+  ]).then(([{ Traffic }, { Cats }, { Planes, Parrots, Pigeons, LightAircraft, Signs }, { decodeRoads }, { Pigeons: Pecking }, { Walkers: People }, data, rail, taxi, carriagesModule]) => {
     const roads = decodeRoads(data, !files.trains); // no trains: exported before terrain road heights
     if (rail?.[1]) trains = new rail[0].Trains(rail[0].decodeTrains(rail[1]), world.enu2px, [Math.sin(heading), Math.cos(heading)], REGIONS[REGION].rail?.stock);
     // with the taxi network the airliners land, park and take off again; without it they fade out on the runway
@@ -306,6 +324,8 @@ function loadAnimations() {
     const life = REGIONS[REGION]?.life;
     if (roads.length) traffic = new Traffic(roads, world.enu2px, [Math.sin(heading), Math.cos(heading)], 1, { detailed: life?.vehicles === "detailed", coaches: life?.coaches });
     if (roads.length) cats = new Cats(roads, world.enu2px);
+    if (roads.length && life?.walkers?.length) // people on the pavements of the busy spots
+      walkers = new People(roads, world.enu2px, life.walkers.map((c) => ({ r: c.r, path: c.path.map(([lat, lon]) => ecefToEnu(llhToEcef(lat, lon, 0)).slice(0, 2) as [number, number]) })));
     if (traffic && trains && REGIONS[REGION].rail) traffic.yieldTo(trains); // Zagreb's trams share the streets
     if (roads.length && life?.pigeons?.length) { // the paving's height: the nearest road sample's
       const ground = (x: number, y: number) => {
@@ -336,7 +356,7 @@ function loadAnimations() {
       if (Number.isFinite(u)) roosts.push([e, n, u]); // no street near: the square is outside the exported areas
     }
     if (roosts.length) pigeons = new Pigeons(world.enu2px, roosts);
-    Object.assign(window as object, { __trains: trains, __traffic: traffic, __cats: cats, __parrots: parrots, __pigeons: pigeons, __pecking: pecking, __carriages: carriages, __planes: planes, __lightAircraft: lightAircraft, __airport: airport, __signs: signs });
+    Object.assign(window as object, { __trains: trains, __traffic: traffic, __cats: cats, __walkers: walkers, __parrots: parrots, __pigeons: pigeons, __pecking: pecking, __carriages: carriages, __planes: planes, __lightAircraft: lightAircraft, __airport: airport, __signs: signs });
   });
 }
 setTimeout(loadAnimations, 6000); // slow connection: don't wait for every tile forever
@@ -460,11 +480,16 @@ function frame(t: number) {
   if (traffic && above && px >= 0.14) {
     traffic.step(dt);
     traffic.draw(ctx, toScreen, px, [0, 0, w, hgt]);
-    foreground?.draw(ctx, k, tx, ty, traffic.boxes);
+    const showingPhoto = photo !== null && photo.getOpacity() > 0;
+    (showingPhoto ? photoForeground ?? foreground : foreground)?.draw(ctx, k, tx, ty, traffic.boxes);
   }
   if (cats && above && px >= 0.6) {
     cats.step(dt);
     cats.draw(ctx, toScreen, px, [0, 0, w, hgt]);
+  }
+  if (walkers && above && px >= 0.5) {
+    walkers.step(dt);
+    walkers.draw(ctx, toScreen, px, [0, 0, w, hgt]);
   }
   if (carriages && above && px >= 0.2) {
     carriages.step(dt);
@@ -496,6 +521,7 @@ function frame(t: number) {
     else { fly.step(dt); fly.draw(ctx, toScreen); }
   }
   mine?.draw(ctx, toScreen, px, dpr, [0, 0, w, hgt]);
+  if (guide && !mine?.underground) guide.draw(ctx, toScreen, dpr, px, t);
   if (mark && !mine?.underground) drawMark(dpr, t);
   if (bordersOn && !edge) drawBorders(dpr);
   if (!document.body.classList.contains("video") && !mine?.underground) drawLabels(dpr, k / dpr, w, hgt); // not in clips (film.ts)

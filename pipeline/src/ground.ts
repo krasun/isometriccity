@@ -7,6 +7,7 @@
  *            regions with sources "zg3d": Copernicus fitted to the surveyed base of every ZG3D building
  *            sources "gugik": GUGiK NMT the same way, but still water gets one level and river areas a smoothed
  *            surface (NMT is interpolated across water, wavy enough for the hillshade to draw a "bottom")
+ *            sources "campania": MASE PST LiDAR DTM (2 m), else the CTR 2020 DTM (5 m), the same way
  *   surface  OSM roads at real widths, pavements, landuse, parks, beach, water, rail; regions with
  *            look "styled" keep meadows, vineyards, allotments and orchards as their own kinds
  *
@@ -16,6 +17,8 @@
  *         data/derived/<area>/ground/height.bin    Float32 ENU "up" of the ground per grid node
  *         data/derived/<area>/ground/features.json drawable features in ENU (see Feature)
  */
+import { TOWN_SPOTS } from "./landmarks.ts";
+import { railBeds } from "./railbeds.ts";
 import { bridgeEnds, carried, isBridge, type GraphWay } from "./bridges.ts";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -23,8 +26,12 @@ import polygonClipping from "polygon-clipping";
 import sharp from "sharp";
 import { openArea } from "./areas.ts";
 import { ecefToEnu, enuToLlh, llhToEcef } from "./camera.ts";
+import { campaniaDsm, campaniaTerrain, ctrLandCover } from "./campania.ts";
 import { fromPuwg, gugikTerrain, orthoChunks, toPuwg } from "./gugik.ts";
+import { PAVED_PARKS } from "./landmarks.ts";
 import { lawns } from "./lawns.ts";
+import { cliffs, correctGround, loadCover, openCover, saveCover } from "./opencover.ts";
+import { canopyGrid, saveCanopy } from "./planting.ts";
 import { playLayout } from "./playgrounds.ts";
 import { parkLayout } from "./parking.ts";
 import { courtLayout, fitRect } from "../page/ground.ts";
@@ -75,6 +82,8 @@ const STYLED = region.look === "styled";
 const DETAIL = STYLED && styleOf(region.style).streetDetail;
 /** Preset `lawns`: lawns where the orthophoto is green (lawns.ts; GUGiK's orthophoto). */
 const LAWNS = STYLED && styleOf(region.style).lawns && SOURCE.lawns;
+/** Preset `landCover`: unmapped ground classed from Sentinel-2, WorldCover and the surface model (opencover.ts). */
+const LAND_COVER = STYLED && styleOf(region.style).landCover;
 /** Preset `waterDetail`: watercourses as lines, treatment basins murky, dry (intermittent) reservoirs a grassy
  *  basin (page/ground.ts draws the water's depth). */
 const WATER_DETAIL = STYLED && styleOf(region.style).waterDetail;
@@ -87,7 +96,7 @@ const GARDENS = STYLED && styleOf(region.style).gardens && SOURCE.gardens;
 /** Preset `closedLines`: closed roads and paths (one-way roundabouts, loops) simplified as rings, not collapsed. */
 const CLOSED_LINES = STYLED && styleOf(region.style).closedLines;
 /** preset repaint: rail yards and platforms beside open-air track (page/ground.ts draws them) */
-const REPAINT = STYLED && styleOf(region.style).repaint;
+const REPAINT = STYLED && (styleOf(region.style).repaint || !!styleOf(region.style).railLook);
 const CONCRETE = STYLED && styleOf(region.style).concreteYards;
 /** Farm fields by crop from FIONA (preset crops, Baden-Württemberg only) */
 const CROPS = STYLED && styleOf(region.style).crops && SOURCE.crops;
@@ -309,6 +318,7 @@ function footballField(t: Record<string, string>, ring: P2[]) {
   return area / (R.L * R.W) > 0.85;
 }
 function trackKind(t: Record<string, string>): string {
+  if (LAND_COVER && t.colour === "blue") return "bluetrack"; // preset landCover: Agropoli's blue tartan
   const s = t.surface ?? "";
   if (/^(sand|dirt|earth|ground|unpaved|compacted|clay)$/.test(s)) return "sand";
   if (/^(gravel|fine_gravel|pebblestone)$/.test(s)) return "gravel";
@@ -355,6 +365,8 @@ function areaKind(t: Record<string, string>): string | null {
   if (lu === "cemetery" || am === "grave_yard") return "cemetery";
   if (STYLED && lu === "meadow") return "meadow";
   if (lu === "flowerbed") return "flowerbed";
+  // a national park or protected area is a designation, not a ground cover: it would paint a whole region green
+  if (LAND_COVER && /^(national_park|protected_area)$/.test(t.boundary ?? "")) return null;
   if (["park", "garden", "dog_park", "golf_course", "recreation_ground", "nature_reserve"].includes(le)
     || ["grass", "meadow", "village_green", "recreation_ground"].includes(lu)) return "park";
   if (STYLED && ["vineyard", "allotments", "orchard"].includes(lu)) return lu; // the Kessel's slopes: own colours and rows
@@ -408,6 +420,11 @@ for (const el of osm.elements) {
   if (t.railway === "platform") {
     if (el.type === "way" && el.geometry && t.tunnel !== "yes" && t.location !== "underground" && t.indoor !== "yes")
       platforms.push({ g: geom(el.geometry), w: Number(String(t.width).replace(",", ".")) || 3, sh: t.shelter === "yes" || t.covered === "yes" });
+    continue;
+  }
+  if (el.type === "way" && el.geometry && PAVED_PARKS.has(el.id)) { // a paved square with a bed of green in each part
+    const r = geom(el.geometry), [cx, cy] = [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, p) => s + p[1], 0) / r.length];
+    features.push({ k: "paving", r: [r] }, { k: "flowerbed", r: [r.map(([x, y]): P2 => [cx + (x - cx) * 0.45, cy + (y - cy) * 0.45])] });
     continue;
   }
   let rings: P2[][] | null = null;
@@ -481,7 +498,7 @@ for (const el of osm.elements) {
   if (CROPS && t.landuse === "vineyard") vineland.push(r[0]); // the vineyard stays under its fields (tracks, margins)
   features.push(k === "farm" || k === "meadow" ? { k, r, v: fieldShade(t, el.id) }
     : k === "pitch" && PITCH_MARKINGS && t.leisure === "pitch" && (/(^|;)\s*soccer\s*(;|$)/.test(t.sport ?? "") || footballField(t, r[0])) ? { k, r, v: 1 }
-    : k === "track" && PITCH_MARKINGS && r.length >= 2 && !/cycling|horse|equestrian|motor|karting|dog/.test(t.sport ?? "") ? { k, r, v: 1 } // a running track round an infield: lanes
+    : (k === "track" || k === "bluetrack") && PITCH_MARKINGS && r.length >= 2 && !/cycling|horse|equestrian|motor|karting|dog/.test(t.sport ?? "") ? { k, r, v: 1 } // a running track round an infield: lanes
     : k === "pitch" && PITCH_MARKINGS && t.leisure === "pitch" && /(^|;)\s*tennis\s*(;|$)/.test(t.sport ?? "") ? { k, r, v: 2, ...(t.surface ? { s: t.surface } : {}), g: courtLayout(r).map((x) => Math.round(x * 1000) / 1000) } : { k, r });
   if (k === "water" || k === "wastewater") water.push({ r, river: /^(river|canal|stream|rapids)$/.test(t.water ?? "") || t.waterway === "riverbank" });
 }
@@ -521,6 +538,18 @@ for (const [id, u] of nodeUse) {
 features.push({ k: "junctions", j: junctions } as Feature, { k: "zebras", j: zebras } as Feature);
 console.log(`  ${junctions.length} junctions, ${zebras.length} zebra crossings`);
 
+/** The nearest point of a polyline when it lies within `max` m of p, else p. */
+function snapToLine(p: P2, line: P2[], max: number): P2 {
+  let best = p, bd = max;
+  for (let i = 1; i < line.length; i++) {
+    const [ax, ay] = line[i - 1], dx = line[i][0] - ax, dy = line[i][1] - ay, L2 = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / L2)), q: P2 = [ax + t * dx, ay + t * dy];
+    const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (d < bd) { bd = d; best = [r1(q[0]), r1(q[1])]; }
+  }
+  return best;
+}
+
 // Sea: the coastline has land on its left. Join it, close the open chain far offshore (west).
 const chains = joinWays(coast);
 const main = chains.filter((c) => !closed(c)).sort((a, b) => b.length - a.length)[0];
@@ -531,7 +560,48 @@ if (main) {
   sea = [simplifyLine(ring, 0.3), ...chains.filter(closed).map((c) => simplifyRing(c, 0.3))]; // closed = islands/breakwaters
   features.unshift({ k: "sea", r: sea });
   features.push({ k: "shore", l: simplifyLine(main, 0.3) });
+  // preset landCover: mapped beaches stop a few metres short of the waterline; pull near vertices onto it
+  if (LAND_COVER) for (const f of features) if (f.k === "sand" && f.r) f.r = f.r.map((ring) => ring.map((p) => snapToLine(p, main, 15)));
 }
+// Campania: CTR 2020 crops, woods, pastures, fallow fields and green areas, embankments and field ditches
+if (region.sources === "campania") {
+  const ctr = ctrLandCover([S - MARGIN, W - MARGIN, N + MARGIN, E + MARGIN], toEnu);
+  for (const f of ctr) {
+    if (f.r) { const r = f.r.map((q) => simplifyRing(q, 0.3)).filter((q) => q.length >= 4); if (r.length) features.push({ k: f.k, r }); }
+    else if (f.l) features.push({ k: f.k, l: simplifyLine(f.l, 0.3), ...(f.w ? { w: f.w } : {}) });
+  }
+  console.log(`  ctr2020: ${ctr.length} land cover areas and lines`);
+}
+if (LAND_COVER) {
+  const beds = railBeds(features.filter((f) => f.k === "rail" && !f.y && !f.b && f.l).map((f) => f.l!));
+  for (const r of beds) features.push({ k: "railbed", r: [r] });
+  console.log(`  rail yard: ${beds.length} ballast patches`);
+}
+// Preset landCover: the open cover corrects the mapped ground and adds what it lacks (cached: slow to compute)
+if (LAND_COVER) {
+  const file = join(out, "landcover.bin"), M = 100;
+  const pts = [[S, W], [S, E], [N, W], [N, E]].map(([la, lo]) => toEnu(lo, la)), xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+  const rect = [Math.floor(Math.min(...xs) - M), Math.floor(Math.min(...ys) - M), Math.ceil(Math.max(...xs) + M), Math.ceil(Math.max(...ys) + M)];
+  const toLl = (x: number, y: number): [number, number] => { const [la, lo] = enuToLlh([x, y, 0]); return [la, lo]; };
+  const box = [S - 0.01, W - 0.01, N + 0.01, E + 0.01];
+  const dtm = region.sources === "campania" ? (await campaniaTerrain(box)).atLatLon : null;
+  const dsm = region.sources === "campania" ? await campaniaDsm(box) : null;
+  let cover = loadCover(file);
+  if (!cover) { cover = await openCover(rect, toLl, features, dtm, dsm); saveCover(file, cover); }
+  console.log(`  landcover: ${correctGround(features, cover)}`);
+  // bare steep slopes are rock (cliffs under an old town), drawn over the mapped vegetation
+  if (dtm) {
+    const rock = cliffs(cover, (x, y) => dtm(...toLl(x, y)));
+    for (const r of rock) features.push({ k: "cliff", r: [r] });
+    console.log(`  landcover: ${rock.length} bare rocky slopes`);
+  }
+  // tree and maquis heights where the cover is raised and green, for scene.ts to plant (planting.ts)
+  if (dtm && dsm) saveCanopy(out, canopyGrid(cover, (x, y) => { const [la, lo] = toLl(x, y); return dsm(la, lo) - dtm(la, lo); }));
+}
+for (const ring of TOWN_SPOTS[area.region]?.rocks ?? []) features.push({ k: "rocks", r: [[...ring, ring[0]].map(([lat, lon]) => { const [x, y] = toEnu(lon, lat); return [r1(x), r1(y)] as P2; })] });
+for (const ring of TOWN_SPOTS[area.region]?.pools ?? []) features.push({ k: "pool", r: [[...ring, ring[0]].map(([lat, lon]) => { const [x, y] = toEnu(lon, lat); return [r1(x), r1(y)] as P2; })] });
+for (const ring of TOWN_SPOTS[area.region]?.pitches ?? []) features.push({ k: "pitch", r: [[...ring, ring[0]].map(([lat, lon]) => { const [x, y] = toEnu(lon, lat); return [r1(x), r1(y)] as P2; })] });
+for (const { kind, ring } of TOWN_SPOTS[area.region]?.parks ?? []) features.push({ k: kind, r: [[...ring, ring[0]].map(([lat, lon]) => { const [x, y] = toEnu(lon, lat); return [r1(x), r1(y)] as P2; })] });
 if (GRAVES) {
   // Graves, laid out per field like a real cemetery (learned from an AI painting of the Pragfriedhof): the cemetery on
   // a 0.5 m raster minus its paths, roads and water with a lawn margin, split into fields; each field's rows follow the
@@ -680,7 +750,8 @@ async function loadDem() {
 const dem = await loadDem();
 /** 1 m bare earth at (lat, lon), NaN where it has no data */
 const bare = SURVEY ? await survey.rasterSampler("dgm1", tb).then((s) => (lat: number, lon: number) => s.at(...toUtm(lat, lon)))
-  : region.sources === "gugik" ? gugikTerrain(tb).atLatLon : null;
+  : region.sources === "gugik" ? gugikTerrain(tb).atLatLon
+  : region.sources === "campania" ? (await campaniaTerrain(tb)).atLatLon : null;
 const n = grid.nx * grid.ny;
 let h = new Float32Array(n);
 const fine = new Uint8Array(n); // 1: bare-earth DGM1 (no filtering needed)
@@ -691,7 +762,7 @@ for (let iy = 0; iy < grid.ny; iy++) for (let ix = 0; ix < grid.nx; ix++) {
   if (Number.isFinite(v)) { h[i] = v; fine[i] = 1; } else h[i] = dem(lat, lon);
 }
 const fineShare = fine.reduce((a, b) => a + b, 0) / n;
-if (DGM) console.log(`  terrain: ${SURVEY ? "DGM1" : "NMT"} on ${(fineShare * 100).toFixed(1)}% of the grid, Copernicus elsewhere`);
+if (DGM) console.log(`  terrain: ${SURVEY ? "DGM1" : region.sources === "campania" ? "PST/CTR" : "NMT"} on ${(fineShare * 100).toFixed(1)}% of the grid, Copernicus elsewhere`);
 /** Separable min / max / box filter with radius r grid cells. */
 function filter(a: Float32Array, r: number, op: "min" | "max" | "mean") {
   const pass = (src: Float32Array, horiz: boolean) => {
