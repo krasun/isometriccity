@@ -39,7 +39,7 @@
 import { isCarFree, isOneway, roadLanes, roadWidth } from "./roadspec.ts";
 import { createHash } from "node:crypto";
 import { constants, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import sharp from "sharp";
 import { AREAS, groundH, areaPolygon, inside, insideDistance, openArea, tileInShape, tileTouchesOutline } from "./areas.ts";
 import { outlineEdgeDistance, outlinePixels } from "./outline.ts";
@@ -553,8 +553,9 @@ async function exportForeground(renders: Map<Key, string>, layer = "fg", minZ = 
   fg?: { colours: Map<Key, string>; terrainU: (e: number, n: number) => number | null }) {
   const root = join(OUT, "tiles", layer), st = (state.layers[layer] ??= { sources: {}, hashes: {} }), produced = new Set<string>();
   index[layer] = {};
-  const maskOf = (file: string) => file.replace(/\/render(?:-2x)?\/([^/]+)$/, "/fg/$1");
-  const heightOf = (file: string) => file.replace(/\/render(?:-2x)?\/([^/]+)$/, "/height/$1");
+  const beside = (file: string, folder: string) => join(dirname(dirname(file)), folder, basename(file));
+  const maskOf = (file: string) => beside(file, "fg");
+  const heightOf = (file: string) => beside(file, "height");
   // per render tile: the pixels' file, and the renderer's mask or the height pass to make one from
   const src = new Map<Key, { colour: string; mask?: string; height?: string }>();
   for (const [k, f] of renders) {
