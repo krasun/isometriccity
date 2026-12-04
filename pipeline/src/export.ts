@@ -1659,7 +1659,9 @@ async function main() {
     lap("map layer");
     await exportLayer("photo", photo);
     lap("photo layer");
-    await exportForeground(photo, "fg", FG_MIN_Z, { colours: new Map([...photo, ...real, ...art, ...cut]), terrainU: terrainSampler(areas) });
+    const terrainU = terrainSampler(areas);
+    await exportForeground(photo, "fg", FG_MIN_Z, { colours: new Map([...photo, ...real, ...art, ...cut]), terrainU });
+    if (real.size) await exportForeground(photo, "fg-photo", FG_MIN_Z, { colours: new Map([...photo, ...art, ...cut]), terrainU });
     if (mineLevels.length) await exportMine(mineLevels);
     if (REGIONS[activeRegion()].effects?.fly) await exportHeights(photo);
     for (const layer of Object.keys(index)) writeData(`tiles-${layer}`, JSON.stringify(index[layer]));
@@ -1688,7 +1690,7 @@ async function main() {
     airport: REGIONS[activeRegion()].airport ?? null, areas: (REGIONS[activeRegion()].oneArea ? [activeRegion()] : areas).map((a) => ({ id: a, title: AREAS[a]?.title })),
     layers: { photo: photo.size, art: art.size }, attributions: [...attributions],
     format: FORMAT,
-    files: { "tiles-map": dataFile("tiles-map"), "tiles-photo": dataFile("tiles-photo"), "tiles-fg": dataFile("tiles-fg"), borders: dataFile("borders"), labels: dataFile("labels"), roads: dataFile("roads"), trains: dataFile("trains"), cranes: dataFile("cranes"), airport: dataFile("airport"), ...(mineLevels.length || (PARTIAL && dataFile("mine")) ? { mine: dataFile("mine") } : {}), ...(REGIONS[activeRegion()].effects?.fly ? { "tiles-height": dataFile("tiles-height") } : {}), ...(effects.search ? { search: dataFile("search") } : {}) },
+    files: { "tiles-map": dataFile("tiles-map"), "tiles-photo": dataFile("tiles-photo"), "tiles-fg": dataFile("tiles-fg"), ...(real.size ? { "tiles-fg-photo": dataFile("tiles-fg-photo") } : {}), borders: dataFile("borders"), labels: dataFile("labels"), roads: dataFile("roads"), trains: dataFile("trains"), cranes: dataFile("cranes"), airport: dataFile("airport"), ...(mineLevels.length || (PARTIAL && dataFile("mine")) ? { mine: dataFile("mine") } : {}), ...(REGIONS[activeRegion()].effects?.fly ? { "tiles-height": dataFile("tiles-height") } : {}), ...(effects.search ? { search: dataFile("search") } : {}) },
     previews,
   }, null, 2);
   if (state.data["world.json"] !== hash(world)) {

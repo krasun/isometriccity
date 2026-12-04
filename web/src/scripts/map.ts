@@ -34,7 +34,7 @@ interface World {
   layers: { photo: number; art: number };
   attributions: string[];
   /** content-hashed data files (absent in data exported before them: then the legacy names) */
-  files?: { "tiles-map"?: string; "tiles-photo"?: string; "tiles-fg"?: string; "tiles-height"?: string; borders?: string; labels?: string; roads?: string; trains?: string; cranes?: string; airport?: string; mine?: string; search?: string };
+  files?: { "tiles-map"?: string; "tiles-photo"?: string; "tiles-fg"?: string; "tiles-fg-photo"?: string; "tiles-height"?: string; borders?: string; labels?: string; roads?: string; trains?: string; cranes?: string; airport?: string; mine?: string; search?: string };
   format?: string;
 }
 type Index = Record<number, Record<string, string>>; // zoom → "x_y" → content hash
@@ -185,10 +185,13 @@ let pecking: PeckingPigeons | null = null;
 /** Kraków's dorożki round Rynek Główny (life.carriages; carriages.ts) */
 let carriages: Carriages | null = null;
 /** what stands higher than a car, drawn back over the vehicles (export.ts "fg"; AVIF only) */
-let foreground: Foreground | null = null;
-if (modern && files["tiles-fg"]) json<FgIndex>(files["tiles-fg"]).then((index) => {
-  foreground = new Foreground(index, (z, x, y, v) => `${BASE}/tiles/fg/${z}/${x}/${y}.${EXT}?v=${v}`, TS, NZ, world.min_zoom, DETAIL);
-});
+let foreground: Foreground | null = null, photoForeground: Foreground | null = null;
+const loadForeground = (layer: "fg" | "fg-photo", set: (f: Foreground) => void) => {
+  const file = files[`tiles-${layer}`];
+  if (modern && file) json<FgIndex>(file).then((index) => set(new Foreground(index, (z, x, y, v) => `${BASE}/tiles/${layer}/${z}/${x}/${y}.${EXT}?v=${v}`, TS, NZ, world.min_zoom, DETAIL)));
+};
+loadForeground("fg", (f) => (foreground = f));
+loadForeground("fg-photo", (f) => (photoForeground = f));
 // a salt mine's levels under the town (Wieliczka; mine.ts): a lift panel, each level its own layer
 let mine: Mine | null = null;
 if (modern && files.mine) Promise.all([import("./mine.ts"), json<MineData>(files.mine)]).then(([{ Mine: MineView }, data]) => {
@@ -477,7 +480,8 @@ function frame(t: number) {
   if (traffic && above && px >= 0.14) {
     traffic.step(dt);
     traffic.draw(ctx, toScreen, px, [0, 0, w, hgt]);
-    foreground?.draw(ctx, k, tx, ty, traffic.boxes);
+    const showingPhoto = photo !== null && photo.getOpacity() > 0;
+    (showingPhoto ? photoForeground ?? foreground : foreground)?.draw(ctx, k, tx, ty, traffic.boxes);
   }
   if (cats && above && px >= 0.6) {
     cats.step(dt);
