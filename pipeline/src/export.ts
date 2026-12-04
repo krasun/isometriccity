@@ -1659,7 +1659,7 @@ async function main() {
     lap("map layer");
     await exportLayer("photo", photo);
     lap("photo layer");
-    await exportForeground(photo, "fg", FG_MIN_Z, { colours: new Map([...photo, ...art, ...cut]), terrainU: terrainSampler(areas) });
+    await exportForeground(photo, "fg", FG_MIN_Z, { colours: new Map([...photo, ...real, ...art, ...cut]), terrainU: terrainSampler(areas) });
     if (mineLevels.length) await exportMine(mineLevels);
     if (REGIONS[activeRegion()].effects?.fly) await exportHeights(photo);
     for (const layer of Object.keys(index)) writeData(`tiles-${layer}`, JSON.stringify(index[layer]));
