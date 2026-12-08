@@ -22,7 +22,7 @@ const FILL: Record<string, string> = {
   park: "#9dcb6c", wood: "#73a851", scrub: "#adbb7b", sand: "#eedbab", pitch: "#6db35a", track: "#c97a5c",
   playground: "#dccba1", parking: "#bebcb7", paving: "#e6e0d4", water: "#3f95c2", pool: "#5ccbe6",
   vineyard: "#bfc27a", allotments: "#a9c676", orchard: "#b4cc7e", meadow: "#b6cf7e",
-  flowerbed: "#86b45a", gravel: "#ddd0b4", lawn: "#a5c972", sandpit: "#efdfb0", wastewater: "#7d9286", drybasin: "#93b968",
+  flowerbed: "#86b45a", gravel: "#ddd0b4", mole: "#c4bfb3", lawn: "#a5c972", sandpit: "#efdfb0", wastewater: "#7d9286", drybasin: "#93b968",
   fairway: "#8fca62", green: "#76c158", bunker: "#f0e2b4", airgrass: "#a8cf78", tarmac: "#8e9196",
 };
 /** field shades (ground.ts fieldShade): wheat, maize, grass, vegetables, rapeseed, then unmapped fields by id */
@@ -34,10 +34,10 @@ const NESTED = new Set(["park", "flowerbed", "paving", "gravel"]);
 const BLOOM = ["#e0525e", "#f2c94c", "#f4f1ea", "#c86bb0"];
 /** paint order of area kinds: broad landuse first, details on top */
 const AREA_ORDER = ["residential", "commercial", "industrial", "military", "railyard", "campus", "lawn", "farm", "meadow", "orchard", "vineyard", "crop", "allotments",
-  "dirt", "construction", "cemetery", "scrub", "wood", "park", "flowerbed", "fairway", "green", "bunker", "airgrass", "tarmac", "sand", "parking", "paving", "gravel", "pitch", "track", "playground", "sandpit", "playpad", "drybasin", "water", "wastewater", "pool"];
+  "dirt", "construction", "cemetery", "scrub", "wood", "park", "flowerbed", "fairway", "green", "bunker", "airgrass", "tarmac", "sand", "parking", "paving", "gravel", "pitch", "track", "playground", "sandpit", "playpad", "drybasin", "water", "wastewater", "pool", "mole"];
 /** rubber safety surface under playground equipment: red-brown, green, blue (v) */
 const PADS = ["#b8604c", "#5f9c4c", "#557fb5"];
-const BASE = "#d9d3c4";
+let BASE = "#d9d3c4";
 const SEA = "#2c80b2", SHALLOW = "#4ea6cb";
 const ASPHALT: Record<string, string> = { highway: "#6c7077", street: "#7b7e85", lane: "#8b8d91", dirtroad: "#c3ab82" };
 const PATHS: Record<string, string> = { path: "#ebe5d6", cycle: "#c98e6c", plaza: "#e6e0d4" };
@@ -54,7 +54,8 @@ const STYLED_BASE = "#a8c06c";
  *  an ink line along every kerb, bold markings, and the raised pavement casting a small shadow onto the road */
 // one asphalt tone for all paved classes: service lanes merging into streets otherwise read as a patchwork
 const STYLED_ASPHALT: Record<string, string> = { highway: "#5f636a", street: "#5f636a", lane: "#5f636a" };
-const STYLED_SIDEWALK = "#ede7d9", INK = "#3f4045";
+let STYLED_SIDEWALK = "#ede7d9";
+const INK = "#3f4045";
 const KERB_SHADOW = { d: 0.6, blur: 0.3, color: "rgba(20,22,30,0.4)" }; // m, m
 /** inside-corner radius (m) where ways meet, styled regions */
 const FILLET = { path: 1, street: 3, asphalt: 2 };
@@ -174,8 +175,43 @@ function concreteTexture(): HTMLCanvasElement {
 }
 
 /** construction sites (preset constructionSites): the pads, pits and haul roads of each site's plan (page/sites.ts) */
-let sites = false, siteSand: CanvasPattern | undefined;
+let sites = false, siteSand: CanvasPattern | undefined, cobbles = false;
 export function enableSites() { sites = true; }
+export function enableDarkPaving() {
+  Object.assign(PATHS, { path: "#8e9094", plaza: "#9a968f" });
+  Object.assign(PATH_SURFACE, { paving: "#9a968f", sett: "#8a857e", concrete: "#a2a2a0" });
+  Object.assign(FILL, { paving: "#9a968f", residential: "#a6a39c", commercial: "#a6a39c", campus: "#a9a69f", industrial: "#a19f99", railyard: "#a19f99" });
+  STYLED_SIDEWALK = "#a8a6a1";
+  BASE = "#a6a39c";
+  cobbles = true;
+}
+
+/**
+ * Stone texture over every paved grey already on the canvas (found by colour: low saturation, between asphalt and
+ * the white markings): blotches a few metres across, stones of 0.6 × 0.45 m in running bond, each a little lighter
+ * or darker, and their joints. In map coordinates, so it continues across tiles.
+ */
+function pave(ctx: CanvasRenderingContext2D, x0: number, y1: number, mpt: number) {
+  const W = ctx.canvas.width, H = ctx.canvas.height, img = ctx.getImageData(0, 0, W, H), d = img.data;
+  const hash = (i: number, j: number) => { const h = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return h - Math.floor(h); };
+  const blotch = (x: number, y: number) => {
+    const i = Math.floor(x), j = Math.floor(y), u = x - i, v = y - j;
+    return (hash(i, j) * (1 - u) + hash(i + 1, j) * u) * (1 - v) + (hash(i, j + 1) * (1 - u) + hash(i + 1, j + 1) * u) * v;
+  };
+  for (let py = 0; py < H; py++) {
+    const y = y1 - (py + 0.5) * mpt, row = Math.floor(y / 0.45), joinY = y - row * 0.45 < mpt;
+    for (let px = 0; px < W; px++) {
+      const q = (py * W + px) * 4, r = d[q], g = d[q + 1], b = d[q + 2];
+      const lum = 0.3 * r + 0.59 * g + 0.11 * b;
+      if (lum < 125 || lum > 185 || Math.max(r, g, b) - Math.min(r, g, b) > 24) continue;
+      const x = x0 + (px + 0.5) * mpt, sx = x / 0.6 + (row & 1) * 0.5, col = Math.floor(sx);
+      const joint = joinY || (sx - col) * 0.6 < mpt;
+      const k = (blotch(x / 4, y / 4) - 0.5) * 12 + (hash(col, row) - 0.5) * 12 - (joint ? 9 : 0);
+      d[q] = r + k; d[q + 1] = g + k; d[q + 2] = b + k;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
 
 export function drawGround(
   ctx: CanvasRenderingContext2D, features: Feature[], [x0, y0, x1, y1]: number[], mpt: number,
@@ -188,13 +224,13 @@ export function drawGround(
 ) {
   const CORNICE = "#cbc6bd";
   const SHADOW_DIR = shadowDir;
-  const FILL_ = styled ? { ...FILL, ...STYLED_FILL } : FILL;
+  const FILL_ = styled ? { ...FILL, ...(grass ? { park: STYLED_FILL.park } : STYLED_FILL) } : FILL;
   const ASPHALT_ = styled ? { ...ASPHALT, ...STYLED_ASPHALT } : ASPHALT;
   const SIDEWALK_ = styled ? STYLED_SIDEWALK : SIDEWALK, KERB_ = styled ? INK : KERB;
   const MARK = styled ? { line: 0.3, lane: 0.25, dash: [4, 4] } : { line: 0.15, lane: 0.12, dash: [3, 6] };
   const W = ctx.canvas.width, H = ctx.canvas.height;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = styled ? STYLED_BASE : BASE;
+  ctx.fillStyle = styled && !grass ? STYLED_BASE : BASE;
   ctx.fillRect(0, 0, W, H);
   ctx.setTransform(1 / mpt, 0, 0, -1 / mpt, -x0 / mpt, y1 / mpt); // ENU meters -> canvas px (north up)
   const soft = styled ? softGrass(ctx) : null; // preset softGrass: the open ground is grass too
@@ -276,7 +312,7 @@ export function drawGround(
     const k = f.k;
     if (k === "crop") { drawCrop(ctx, f, [x0, y0, x1, y1], grass ? cropGrass ??= (() => { const p = ctx.createPattern(grassTexture(), "repeat")!; p.setTransform(new DOMMatrix().scale(mpt)); return p; })() : null, SHADOW_DIR); continue; }
     if (!streams && (k === "water" || k === "wastewater" || k === "pool")) drawStreams();
-    path(f.r!); ctx.fillStyle = k === "playpad" ? PADS[f.v ?? 0] : water && k === "water" ? "#3786b5" : (k === "farm" || k === "meadow") && f.v !== undefined ? FIELD[f.v] ?? FILL_[k] : k === "cemetery" && f.g ? GRAVE_LAWN : k === "parking" && styled && pathInk ? "#a3a29f" : FILL_[k]; // pathInk: lots as mid-grey asphalt, so the stall lines read
+    path(f.r!); ctx.fillStyle = k === "playpad" ? PADS[f.v ?? 0] : water && k === "water" ? "#3786b5" : (k === "farm" || k === "meadow") && f.v !== undefined ? FIELD[f.v] ?? FILL_[k] : k === "cemetery" && f.g ? GRAVE_LAWN : k === "parking" && f.u ? PATH_SURFACE[f.u] : k === "parking" && styled && pathInk ? "#a3a29f" : FILL_[k]; // pathInk: lots as mid-grey asphalt, so the stall lines read
     if (k === "railyard" && styled) ctx.fillStyle = yardGravel ??= gravelPattern(mpt, "#c2bcb0", "#aaa499", "#d4cfc4"); // lighter than the beds
     if (soft && SOFT.has(k) && !(k === "meadow" && f.v !== undefined)) ctx.fillStyle = soft; // not the old field shades
     ctx.fill("evenodd");
@@ -374,7 +410,8 @@ export function drawGround(
     else if (k === "track" && f.v === 1) { ctx.save(); ctx.clip("evenodd"); trackLanes(ctx, f.r!); ctx.restore(); }
     else if (k === "pitch" && f.v === 2) { ctx.save(); ctx.clip("evenodd"); tennisMarks(ctx, f.r!, f.s, f.g ?? courtLayout(f.r!), SHADOW_DIR); ctx.restore(); }
     else if (k === "pitch") { ctx.lineWidth = 0.25; ctx.strokeStyle = "rgba(255,255,255,0.85)"; ctx.stroke(); }
-    if ((k === "parking" || k === "pitch") && styled && pathInk) inkedEdge(f.r!); // lots, pitches and courts: ink and inner shadow
+    if (k === "mole" && grass) { ctx.save(); ctx.clip("evenodd"); for (const l of of("lawn")) { path(l.r!); ctx.fillStyle = FILL_.lawn; ctx.fill("evenodd"); } ctx.restore(); }
+    if ((k === "parking" || k === "pitch" || k === "mole") && styled && pathInk) inkedEdge(f.r!); // lots, pitches and courts: ink and inner shadow
     if (k === "vineyard" && vineTextured()) { // preset crops: the vineyard as one vine field, rows down its fall line (ground.ts f.p)
       drawCrop(ctx, { k: "crop", r: [f.r![0]], v: CROPS.indexOf("vines"), p: f.p ?? Math.PI / 2, n: 0 }, [x0, y0, x1, y1], null, SHADOW_DIR);
     } else if (k === "vineyard") {   // vine rows ~2 m apart, up and down the slope (drawn north-south: most Stuttgart slopes face south)
@@ -686,12 +723,15 @@ export function drawGround(
       // scratch canvas with the road shape cut out
       const bed = roadShape && rl.length ? scratch("railbed") : null;
       if (bed) { bed.setTransform(ctx.getTransform()); bed.lineCap = "round"; dc = bed; }
+      const trains = rl.filter((f) => f.s !== "tram"), trams = rl.filter((f) => f.s === "tram");
       if (layer > 0) for (const f of rl) { stroke(f.l!, 6, "#55565c"); stroke(f.l!, 5.4, "#cfcac0"); }
-      for (const f of rl) stroke(f.l!, 5.3, "#706c65");
+      for (const f of trains) stroke(f.l!, 5.3, "#706c65");
+      for (const f of trams) stroke(f.l!, 2.9, "#8a857c");
       const gravel = gravelPattern(mpt);
-      for (const f of rl) { line(f.l!); dc.lineWidth = 4.7; dc.strokeStyle = gravel; dc.setLineDash([]); dc.stroke(); }
+      for (const f of trains) { line(f.l!); dc.lineWidth = 4.7; dc.strokeStyle = gravel; dc.setLineDash([]); dc.stroke(); }
+      for (const f of trams) { line(f.l!); dc.lineWidth = 2.5; dc.strokeStyle = gravel; dc.setLineDash([]); dc.stroke(); }
       dc.lineCap = "butt";
-      for (const f of rl) stroke(f.l!, 3.1, "#57504a", [0.45, 0.75]);
+      for (const f of trains) stroke(f.l!, 3.1, "#57504a", [0.45, 0.75]);
       dc.setLineDash([]);
       if (bed && roadShape) {
         bed.setTransform(1, 0, 0, 1, 0, 0); bed.globalCompositeOperation = "destination-out"; bed.drawImage(roadShape, 0, 0);
@@ -699,8 +739,10 @@ export function drawGround(
       }
       ctx.lineCap = "butt";
       // rails at 0.25 m/px: a ~2 px bright top on a dark body showing ~1 px each side (like the ink round houses)
-      for (const f of rl) for (const s of [-0.85, 0.85]) stroke(offset(f.l!, s), 0.95, "#26272b");
-      for (const f of rl) for (const s of [-0.85, 0.85]) stroke(offset(f.l!, s), 0.45, "#ffffff");
+      for (const f of trains) for (const s of [-0.85, 0.85]) stroke(offset(f.l!, s), 0.95, "#26272b");
+      for (const f of trains) for (const s of [-0.85, 0.85]) stroke(offset(f.l!, s), 0.45, "#ffffff");
+      for (const f of trams) for (const s of [-0.53, 0.53]) stroke(offset(f.l!, s), 0.45, "#3a3b40");
+      for (const f of trams) for (const s of [-0.53, 0.53]) stroke(offset(f.l!, s), 0.18, "#d9dade");
       ctx.lineCap = "round";
     } else for (const f of rl) {
       if (layer > 0 && detailBridges) stroke(f.l!, 5, CORNICE);
@@ -809,6 +851,7 @@ export function drawGround(
   ctx.beginPath();
   for (const f of features) if (f.k === "fence" && f.l) { ctx.moveTo(f.l[0][0], f.l[0][1]); for (const p of f.l.slice(1)) ctx.lineTo(p[0], p[1]); }
   ctx.lineWidth = 0.3; ctx.lineCap = "butt"; ctx.strokeStyle = "rgba(92,86,74,0.75)"; ctx.stroke(); ctx.lineCap = "round";
+  if (cobbles && styled) { ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); pave(ctx, x0, y1, mpt); ctx.restore(); }
   // preset treeShadow: crowns' shadows over everything on the ground, one shape (overlaps don't darken twice), each
   // circle reaching back to its trunk's foot (a shadow cast true to the sun floats off on its own and reads as a stain),
   // softly blurred

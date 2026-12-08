@@ -1562,7 +1562,7 @@ async function main() {
   // 60% of the way from the edge to the area's centre. City-sized areas keep the full fade.
   const inradius = Math.max(...outlines.map((o) => insideDistance([o.reduce((t, p) => t + p[0], 0) / o.length, o.reduce((t, p) => t + p[1], 0) / o.length], o)));
   const fade = Math.min(1, (0.6 * inradius) / EDGE1);
-  EDGE0 *= fade; EDGE1 *= fade;
+  EDGE0 *= fade; EDGE1 = EDGE0 + (EDGE1 * fade - EDGE0) * (REGIONS[activeRegion()].edgeFade ?? 1);
   shape = outlinePixels();
   // areas overlap: each tile from the area it lies deepest inside (its scene has the most context around it)
   const depth = new Map<string, number>();

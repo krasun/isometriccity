@@ -8,4 +8,5 @@ export { default as munich } from "./munich/region.ts";
 export { default as stuttgart } from "./stuttgart/region.ts";
 export { default as tbilisiNorth } from "./tbilisi-north/region.ts";
 export { default as wieliczka } from "./wieliczka/region.ts";
+export { default as wuerzburg } from "./wuerzburg/region.ts";
 export { default as zagreb } from "./zagreb/region.ts";

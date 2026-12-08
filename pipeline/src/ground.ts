@@ -23,6 +23,7 @@ import polygonClipping from "polygon-clipping";
 import sharp from "sharp";
 import { openArea } from "./areas.ts";
 import { ecefToEnu, enuToLlh, llhToEcef } from "./camera.ts";
+import * as bayern from "./bayern.ts";
 import { fromPuwg, gugikTerrain, orthoChunks, toPuwg } from "./gugik.ts";
 import { lawns } from "./lawns.ts";
 import { playLayout } from "./playgrounds.ts";
@@ -165,6 +166,9 @@ function inRing([x, y]: P2, r: P2[]) {
 /** Preset `parkedCars`: the stall lines of the parking lots (parking.ts; the cars: scene.ts). */
 const PARKED = STYLED && styleOf(region.style).parkedCars;
 const SITES = STYLED && styleOf(region.style).constructionSites;
+const PAVED_LOTS = STYLED && styleOf(region.style).pavedLots;
+const MOLES = STYLED && styleOf(region.style).moles;
+const TRAMS = STYLED && styleOf(region.style).tramRails;
 /** Preset `playgrounds`: rubber safety pads and sandpits of the playgrounds (playgrounds.ts). */
 const PLAYGROUNDS = STYLED && styleOf(region.style).playgrounds;
 /** Preset `bridgeDetail`: bridge decks carried on to their abutments (below). */
@@ -337,6 +341,7 @@ function areaKind(t: Record<string, string>): string | null {
   // dry detention and retention reservoirs (intermittent=yes): a grassy basin the stream runs through, full only in a flood
   if (WATER_DETAIL && wet && (t.intermittent === "yes" || (t.seasonal !== undefined && t.seasonal !== "no"))) return "drybasin";
   if (wet) return "water";
+  if (MOLES && lu === "mole") return "mole";
   if (le === "swimming_pool") return "pool";
   // golf courses: bunkers, greens and tees, fairways (over the course's lawn)
   if (t.golf === "bunker") return "bunker";
@@ -396,6 +401,16 @@ const nodeUse = new Map<number, { n: number; w: number; foot: boolean; y: number
 const footNodes = new Set<number>();
 const nodePos = new Map<number, [P2, P2, number]>(); // position, a neighbour along the road, road width
 const geom = (g: Array<{ lat: number; lon: number }>) => g.map((q) => toEnu(q.lon, q.lat));
+const stoneLot = (t: Record<string, string>) => PAVED_LOTS && t.amenity === "parking" && /^(sett|paving)$/.test(surfaceOf(t.surface) ?? "");
+const stoneLots: P2[][] = osm.elements.filter((el: any) => stoneLot(el.tags ?? {})).flatMap((el: any) =>
+  el.type === "way" && el.geometry ? [geom(el.geometry)] : (el.members ?? []).filter((m: any) => m.role === "outer" && m.geometry).map((m: any) => geom(m.geometry)));
+const inStoneLot = (l: P2[]) => l.some(([x, y]) =>
+  stoneLots.some((r) => {
+    let c = false;
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++)
+      if ((r[i][1] > y) !== (r[j][1] > y) && x < ((r[j][0] - r[i][0]) * (y - r[i][1])) / (r[j][1] - r[i][1]) + r[i][0]) c = !c;
+    return c;
+  }));
 /** highways and railways as a node graph, for bridge joints (bridges.ts bridgeEnds); bridge features by OSM id */
 const graph: GraphWay[] = [];
 const deckFeatures = new Map<number, Feature>();
@@ -405,6 +420,7 @@ const platforms: Array<{ g: P2[]; w: number; sh: boolean }> = [];
 for (const el of osm.elements) {
   const t: Record<string, string> = el.tags ?? {};
   if (t.natural === "coastline" && el.geometry) { coast.push(geom(el.geometry)); continue; }
+  if (t.service === "parking_aisle" && el.geometry && stoneLots.length && inStoneLot(geom(el.geometry))) continue;
   if (t.railway === "platform") {
     if (el.type === "way" && el.geometry && t.tunnel !== "yes" && t.location !== "underground" && t.indoor !== "yes")
       platforms.push({ g: geom(el.geometry), w: Number(String(t.width).replace(",", ".")) || 3, sh: t.shelter === "yes" || t.covered === "yes" });
@@ -431,18 +447,19 @@ for (const el of osm.elements) {
       const deck = isBridge(t) ? { b: 1 as const } : {}; // own deck in the render (bridges.ts)
       if (el.nodes?.length === g.length) graph.push({ id: el.id, nodes: el.nodes, l: g, kind: t.railway ? "rail" : ROAD[t.highway] ? "road" : "path", bridge: isBridge(t), ...(ROAD[t.highway] ? { w: roadWidth(t) } : {}) });
       if (t.railway) {
-        const f: Feature = { k: "rail", l, ...(layer > 0 ? { y: layer } : {}), ...deck };
+        const f: Feature = { k: "rail", l, ...(layer > 0 ? { y: layer } : {}), ...deck, ...(TRAMS && t.railway === "tram" ? { s: "tram" } : {}) };
         features.push(f);
         if (deck.b) deckFeatures.set(el.id, f);
         continue;
       }
       if (t.man_made) { features.push({ k: "pier", l, w: Number(t.width) || 4 }); continue; }
-      const road = ROAD[t.highway], path = PATH[t.highway];
+      const stoneDrive = t.highway === "service" && stoneLots.length && /^(sett|paving)$/.test(surfaceOf(t.surface) ?? "") && inStoneLot(g);
+      const road = stoneDrive ? undefined : ROAD[t.highway], path = stoneDrive ? 4 : PATH[t.highway];
       if (!road && !path) continue;
       const oneway = isOneway(t);
       const lanes = Number(t.lanes) || 0;
       const w = road ? roadWidth(t) : Number(String(t.width).replace(",", ".")) || path;
-      const kind = road ? (road[1] ? "street" : t.highway.startsWith("motorway") || t.highway.startsWith("trunk") ? "highway" : t.highway === "track" ? "dirtroad" : "lane") : t.highway === "cycleway" ? "cycle" : t.highway === "pedestrian" ? "plaza"
+      const kind = stoneDrive ? "plaza" : road ? (road[1] ? "street" : t.highway.startsWith("motorway") || t.highway.startsWith("trunk") ? "highway" : t.highway === "track" ? "dirtroad" : "lane") : t.highway === "cycleway" ? "cycle" : t.highway === "pedestrian" ? "plaza"
         : DETAIL && t.footway === "sidewalk" ? "sidewalk" : "path";
       const sides = DETAIL && kind === "street" ? sidewalkSides(t) : undefined;
       if (road && el.nodes) for (const id of el.nodes) {
@@ -482,7 +499,7 @@ for (const el of osm.elements) {
   features.push(k === "farm" || k === "meadow" ? { k, r, v: fieldShade(t, el.id) }
     : k === "pitch" && PITCH_MARKINGS && t.leisure === "pitch" && (/(^|;)\s*soccer\s*(;|$)/.test(t.sport ?? "") || footballField(t, r[0])) ? { k, r, v: 1 }
     : k === "track" && PITCH_MARKINGS && r.length >= 2 && !/cycling|horse|equestrian|motor|karting|dog/.test(t.sport ?? "") ? { k, r, v: 1 } // a running track round an infield: lanes
-    : k === "pitch" && PITCH_MARKINGS && t.leisure === "pitch" && /(^|;)\s*tennis\s*(;|$)/.test(t.sport ?? "") ? { k, r, v: 2, ...(t.surface ? { s: t.surface } : {}), g: courtLayout(r).map((x) => Math.round(x * 1000) / 1000) } : { k, r });
+    : k === "pitch" && PITCH_MARKINGS && t.leisure === "pitch" && /(^|;)\s*tennis\s*(;|$)/.test(t.sport ?? "") ? { k, r, v: 2, ...(t.surface ? { s: t.surface } : {}), g: courtLayout(r).map((x) => Math.round(x * 1000) / 1000) } : k === "parking" && stoneLot(t) ? { k, r, u: surfaceOf(t.surface) } : { k, r });
   if (k === "water" || k === "wastewater") water.push({ r, river: /^(river|canal|stream|rapids)$/.test(t.water ?? "") || t.waterway === "riverbank" });
 }
 
@@ -1084,9 +1101,10 @@ if (PLAYGROUNDS && existsSync(join(RAW, name, "osm-play.json"))) {
 }
 // lawns and gardens where the orthophoto is green, a feature per 128 m block (the area and ~700 m round it)
 if (LAWNS) {
-  const m = 0.006, box = [S - m, W - m, N + m, E + m], c = [[box[0], box[1]], [box[0], box[3]], [box[2], box[1]], [box[2], box[3]]].map(([la, lo]) => toPuwg(la, lo));
+  const m = 0.006, box = [S - m, W - m, N + m, E + m], BY = region.sources === "bayern";
+  const c = [[box[0], box[1]], [box[0], box[3]], [box[2], box[1]], [box[2], box[3]]].map(([la, lo]) => BY ? toUtm(la, lo) : toPuwg(la, lo));
   const pbox = [Math.min(...c.map((q) => q[0])), Math.min(...c.map((q) => q[1])), Math.max(...c.map((q) => q[0])), Math.max(...c.map((q) => q[1]))];
-  const blocks = await lawns(orthoChunks(box), pbox, (e, n) => { const [la, lo] = fromPuwg(e, n), [x, y] = toEnu(lo, la); return [r1(x), r1(y)]; });
+  const blocks = await lawns(BY ? bayern.orthoChunks(box) : orthoChunks(box), pbox, (e, n) => { const [la, lo] = BY ? bayern.fromUtm(e, n) : fromPuwg(e, n), [x, y] = toEnu(lo, la); return [r1(x), r1(y)]; });
   for (const r of blocks) features.push({ k: "lawn", r });
   console.log(`  lawns: ${blocks.length} blocks, ${blocks.reduce((a, b) => a + b.length, 0)} outlines from the orthophoto`);
 }

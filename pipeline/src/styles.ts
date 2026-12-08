@@ -153,6 +153,16 @@ export interface StylePreset {
    *  their hue kept. Munich's mappers tagged whole quarters #4a0505 (a near-black maroon for dark red tiles). 0: as
    *  mapped (pulled 25 % towards their grey, as every hex roof colour). */
   roofFloor: number;
+  pavedLots: boolean;
+  moles: boolean;
+  passages: boolean;
+  fountains: boolean;
+  artworks: boolean;
+  osmBuildings: boolean;
+  waterSlides: boolean;
+  country: "pl" | "de";
+  tramRails: boolean;
+  darkPaving: boolean;
   /** Ink also where the surface turns (ridges, hips, roof meets wall, wall meets ground), not only at depth steps:
    *  up to this strength, as AI repaints line every edge of a house. 0: depth steps only. */
   creaseInk: number;
@@ -244,6 +254,16 @@ const OFF: StylePreset = {
   osmLevels: null,
   softBanks: false,
   townRoofs: null,
+  pavedLots: false,
+  moles: false,
+  passages: false,
+  fountains: false,
+  artworks: false,
+  osmBuildings: false,
+  waterSlides: false,
+  country: "pl",
+  tramRails: false,
+  darkPaving: false,
 };
 
 /** A preset: OFF with the listed fields switched on. */
@@ -424,6 +444,49 @@ export const STYLES = {
     creaseInk: 0.55,
     eavesShadow: true,
     sawtoothRoofs: 10000,
+  }),
+  wuerzburg: preset({
+    eaves: { overhang: 0.4, verge: 0.25, gutters: false },
+    streetDetail: true,
+    bridgeDetail: true,
+    bridgeAbutments: true,
+    bridgeParapets: "outer",
+    powerLines: true,
+    playgrounds: true,
+    waterDetail: true,
+    parkedCars: true,
+    streetLamps: true,
+    closedLines: true,
+    roofDetail: true,
+    bigRoofs: true,
+    flatRoofDetail: true,
+    insetWindows: true,
+    wholeWindows: true,
+    constructionSites: true,
+    pitchMarkings: true,
+    graves: true,
+    pathInk: true,
+    gardens: true,
+    treeShadow: { alpha: 0.6, blur: 0.4 },
+    repaint: true,
+    roofFloor: 0.3,
+    creaseInk: 0.55,
+    eavesShadow: true,
+    sawtoothRoofs: 10000,
+    lawns: true,
+    barriers: true,
+    roofsOnPosts: true,
+    streetFurniture: true,
+    pavedLots: true,
+    moles: true,
+    passages: true,
+    fountains: true,
+    artworks: true,
+    osmBuildings: true,
+    waterSlides: true,
+    country: "de",
+    tramRails: true,
+    darkPaving: true,
   }),
 } satisfies Record<string, StylePreset>;
 

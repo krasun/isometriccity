@@ -163,6 +163,19 @@ export const AUTHORS: Record<string, Author> = {
     ],
     cities: [{ slug: "brussels", title: "Brussels" }],
   },
+  "lorenz-pfeifer": {
+    name: "Lorenz Pfeifer", url: "https://pfeifer.sh",
+    role: "Independent software engineer",
+    bio: [
+      "Lorenz is an independent software engineer in Würzburg, Germany, building web and mobile software for 12+ years. He focuses on cross-platform apps, platform architecture and developer experience through his company Pfeitec, and he also runs CleverGastro.",
+    ],
+    social: { github: "https://github.com/lorenzpfei", linkedin: "https://www.linkedin.com/in/lorenz-pfeifer-1b2b97145/" },
+    projects: [
+      { name: "Pfeitec", url: "https://pfeitec.com", text: "Helps companies take products from first prototype to production." },
+      { name: "CleverGastro", url: "https://clevergastro.com", text: "Builds and runs websites for independent restaurants and cafés as a managed service." },
+    ],
+    cities: [{ slug: "wuerzburg", title: "Würzburg" }],
+  },
 };
 
 /** the makers of a city, by city slug */

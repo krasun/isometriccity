@@ -150,6 +150,7 @@ export interface Region {
   style?: StyleName | StylePreset;
   /** OSM from this Geofabrik .osm.pbf extract (osmlocal.ts) instead of the Overpass API. */
   osmExtract?: string;
+  edgeFade?: number;
   /**
    * Shape of the map (outline.ts): the union of OSM boundary relations (from `osmExtract`) plus extra
    * boxes [s, w, n, e]. Only tiles inside are fetched and rendered, and the map edge fades along its
