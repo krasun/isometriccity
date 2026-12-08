@@ -10,6 +10,7 @@ import * as tbilisi from "./landmarks/tbilisi.ts";
 import * as wieliczka from "./landmarks/wieliczka.ts";
 import * as munich from "./landmarks/munich.ts";
 import * as zagreb from "./landmarks/zagreb.ts";
+import * as wuerzburg from "./landmarks/wuerzburg.ts";
 import { CLAD, lathe, type P2, type Piece } from "./landmarks/shapes.ts";
 
 export { lathe, type Piece };
@@ -108,7 +109,7 @@ export type Placed = {
   name: string; at: [number, number]; clear: number; cut?: number; building?: { wall?: number[]; roof?: number[]; style?: number };
   model: (c: P2, base: number, ground: number) => Piece[];
 };
-export const PLACED: Placed[] = [...wieliczka.PLACED];
+export const PLACED: Placed[] = [...wieliczka.PLACED, ...wuerzburg.PLACED];
 
 // Zagreb (landmarks/zagreb.ts): looks set directly, rebuilt LoD2 landmarks, the market umbrellas
 import type { RebuildCtx } from "./landmarks/zagreb.ts";

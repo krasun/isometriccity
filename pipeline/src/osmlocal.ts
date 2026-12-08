@@ -108,6 +108,7 @@ export const FILTERS = {
   trees: ((type, t) => type === "node" && t.natural === "tree") as OsmFilter,
   /** every building (regions whose buildings come from OSM) */
   buildings: ((type, t) => type !== "node" && !!t.building) as OsmFilter,
+  buildingsAndTanks: ((type, t) => type !== "node" && (!!t.building || /^(storage_tank|silo)$/.test(t.man_made ?? ""))) as OsmFilter,
   /** what the styled look takes from OSM: buildings (and parts) with roof/wall colour or material, min_height or a
    *  tower, and the landmarks of landmarks.ts by name */
   looks: ((type, t) => (type !== "node" && !!(t.building || t["building:part"])
@@ -125,10 +126,11 @@ export const FILTERS = {
   /** street furniture and roofs on posts (presets streetLamps, roofsOnPosts …) */
   furniture: ((type, t) => (type === "node" && (/^(street_lamp|traffic_signals|bus_stop)$/.test(t.highway ?? "")
       || /^(bench|waste_basket|shelter)$/.test(t.amenity ?? "") || t.man_made === "flagpole" || /^(column|billboard)$/.test(t.advertising ?? "")
-      || /^(wayside_shrine|wayside_cross|memorial)$/.test(t.historic ?? "")))
-    || (type === "way" && (/^(roof|carport)$/.test(t.building ?? "") || t.amenity === "shelter"))) as OsmFilter,
+      || /^(wayside_shrine|wayside_cross|memorial)$/.test(t.historic ?? "") || t.barrier === "lift_gate" || /^(statue|sculpture|bust)$/.test(t.artwork_type ?? "")))
+    || (type === "way" && (/^(roof|carport)$/.test(t.building ?? "") || t.amenity === "shelter" || t.attraction === "water_slide"))) as OsmFilter,
   /** fences, walls, hedges and rails as lines (preset barriers) */
   barriers: ((type, t) => type === "way" && /^(fence|wall|hedge|retaining_wall|guard_rail|noise_barrier|city_wall)$/.test(t.barrier ?? "")) as OsmFilter,
+  passages: ((type, t) => type === "way" && !!t.highway && t.tunnel === "building_passage") as OsmFilter,
   /** parking lots, bays and stalls (preset parkedCars) */
   parking: ((type, t) => type !== "node" && (t.amenity === "parking" || t.amenity === "parking_space")) as OsmFilter,
   /** watercourses drawn as lines (preset waterDetail) */

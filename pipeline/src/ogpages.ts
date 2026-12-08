@@ -38,7 +38,7 @@ const COVER_REGION: Record<string, string> = {
 };
 const CITY_REGION: Record<string, string> = {
   "tel-aviv-yafo": "israel-center", stuttgart: "stuttgart", zagreb: "zagreb", wieliczka: "wieliczka", krakow: "wieliczka", munich: "munich",
-  brussels: "brussels",
+  brussels: "brussels", wuerzburg: "wuerzburg",
 };
 
 interface Post { slug: string; title: string; description: string; date: string; author: string; image: string }

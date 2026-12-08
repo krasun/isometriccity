@@ -8,7 +8,7 @@ import { CAMERA, axes, ecefToEnu, llhToEcef, tileCamera, useRegion } from "../sr
 import { REGIONS } from "../src/places.ts";
 import { sourceOf, styledLook } from "../src/sources.ts";
 import { styleOf } from "../src/styles.ts";
-import { drawGround, enableConcrete, enableSites, type Feature } from "./ground.ts";
+import { drawGround, enableConcrete, enableDarkPaving, enableSites, type Feature } from "./ground.ts";
 import { setSiteBlockers, sitePlan, type Crane } from "./sites.ts";
 import { richBushes, richTrees } from "./trees.ts";
 import { carried, deckHeight } from "../src/bridges.ts";
@@ -1138,6 +1138,7 @@ const cranes = new THREE.Group();
 scene.add(cranes);
 type Sheet = { tex: THREE.Texture; size: number[]; boxes: number[][] };
 let siteSheets: [Sheet, Sheet] | null = null;
+if (STYLED && STYLE.darkPaving) enableDarkPaving();
 if (SITES) {
   enableSites();
   setSiteBlockers(features);

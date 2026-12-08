@@ -11,4 +11,5 @@ export default defineSource({
   survey: "bayern",
   dgm: true,
   fountains: true,
+  lawns: true,
 });

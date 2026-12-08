@@ -142,8 +142,8 @@ if (STYLED && (STYLE.streetLamps || STYLE.roofsOnPosts || STYLE.streetFurniture)
   const [s, w, n, e] = area.bbox, b = `(${s},${w},${n},${e})`;
   const data = await osmQuery(`[out:json][timeout:300];
 (node["highway"~"^(street_lamp|traffic_signals|bus_stop)$"]${b}; node["amenity"~"^(bench|waste_basket|shelter)$"]${b};
- node["man_made"="flagpole"]${b}; node["advertising"~"^(column|billboard)$"]${b}; node["historic"~"^(wayside_shrine|wayside_cross|memorial)$"]${b};
- way["building"~"^(roof|carport)$"]${b}; way["amenity"="shelter"]${b};);
+ node["man_made"="flagpole"]${b}; node["advertising"~"^(column|billboard)$"]${b}; node["historic"~"^(wayside_shrine|wayside_cross|memorial)$"]${b}; node["barrier"="lift_gate"]${b}; node["artwork_type"~"^(statue|sculpture|bust)$"]${b};
+ way["building"~"^(roof|carport)$"]${b}; way["amenity"="shelter"]${b}; way["attraction"="water_slide"]${b};);
 out body geom;`, area.bbox, FILTERS.furniture);
   writeFileSync(join(dir, "osm-furniture.json"), JSON.stringify(data));
   console.log(`  osm furniture: ${data.elements.length} elements`);
@@ -156,6 +156,14 @@ way["barrier"~"^(fence|wall|hedge|retaining_wall|guard_rail|noise_barrier|city_w
 out body geom;`, area.bbox, FILTERS.barriers);
   writeFileSync(join(dir, "osm-barriers.json"), JSON.stringify(data));
   console.log(`  osm barriers: ${data.elements.length} ways`);
+}
+if (STYLED && styleOf(REGIONS[area.region].style).passages && !existsSync(join(dir, "osm-passages.json"))) {
+  const [s, w, n, e] = area.bbox, b = `(${s},${w},${n},${e})`;
+  const data = await osmQuery(`[out:json][timeout:300];
+way["highway"]["tunnel"="building_passage"]${b};
+out body geom;`, area.bbox, FILTERS.passages);
+  writeFileSync(join(dir, "osm-passages.json"), JSON.stringify(data));
+  console.log(`  osm passages: ${data.elements.length} ways`);
 }
 // the look's parked cars (preset parkedCars): lots, bays and stalls
 if (STYLED && styleOf(REGIONS[area.region].style).parkedCars && !existsSync(join(dir, "osm-parking.json"))) {

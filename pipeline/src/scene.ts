@@ -29,7 +29,8 @@ import { powerLines } from "./power.ts";
 import { playLayout, playPieces } from "./playgrounds.ts";
 import { parkLayout, parkPieces } from "./parking.ts";
 import { barriers } from "./barriers.ts";
-import { type Road, roofsOnPosts, streetFurniture, streetLamps } from "./props.ts";
+import { passages } from "./passages.ts";
+import { artworks, fountain, waterSlides, liftGates, type Road, roofsOnPosts, streetFurniture, streetLamps } from "./props.ts";
 import { graves3d } from "./graves.ts";
 import { goals3d, nets3d } from "./courts.ts";
 import { pitchGoals } from "../page/ground.ts";
@@ -40,7 +41,7 @@ import { greenery, osmTreeCrown } from "./greenery.ts";
 import { ARCADES, arcade, LOOKS, type MeshRef, PAINT, PLACED, type Piece, REBUILDS, type Rings, STRUCTURES, type Structure, TOPS, TOWERS, UMBRELLAS, umbrellas } from "./landmarks.ts";
 import { frame } from "./frame.ts";
 import { groupEnds, portal, tunnelEnds } from "./portals.ts";
-import { BRIDGES } from "./bridgemodels.ts";
+import { BRIDGES, CLEARS_LOD2 } from "./bridgemodels.ts";
 import { deckHeight } from "./bridges.ts";
 import { bushes, foliageSeen, fromPuwg, gugikBuildings, gugikNdom, type OsmOutline, toPuwg } from "./gugik.ts";
 import { lod2Files, rasterSampler } from "./lgl.ts";
@@ -537,6 +538,15 @@ if (LOD2) {
     }
     process.stdout.write("\n");
     if (posts) console.log(`  lod2: ${posts} pylon posts left to the OSM pylons (preset powerLines)`);
+    if (region.sources === "bayern" && STYLED && styleOf(region.style).osmBuildings && existsSync(join(raw, "osm-buildings.json"))) {
+      const outlines: OsmOutline[] = [];
+      for (const el of readJson(join(raw, "osm-buildings.json")).elements) {
+        const rings = el.type === "way" ? [el.geometry] : (el.members ?? []).filter((m: any) => m.role === "outer").map((m: any) => m.geometry);
+        for (const g of rings) if (g?.length >= 4 && g[0].lat === g.at(-1).lat && g[0].lon === g.at(-1).lon)
+          outlines.push({ id: `osm-${el.type}-${el.id}`, ring: g.map((q: any) => [q.lat, q.lon]), tags: el.tags ?? {} });
+      }
+      pushAll(meshes, await bayern.missingBuildings(meshes, outlines, box, GEOID));
+    }
     if (region.sources === "lgl") ndom = (await rasterSampler("ndom1", box)).px;
   } else {
     // OSM outlines (fetch.ts osm-buildings.json): closed outer rings
@@ -645,6 +655,9 @@ if (LOD2) {
       water.push({ r: f.r, b: [Math.min(...all.map((q) => q[0])), Math.min(...all.map((q) => q[1])), Math.max(...all.map((q) => q[0])), Math.max(...all.map((q) => q[1]))] });
     }
   }
+  const islands = STYLED && styleOf(region.style).moles && existsSync(join(DERIVED, name, "ground", "features.json"))
+    ? (readJson(join(DERIVED, name, "ground", "features.json")) as Array<{ k: string; r?: P2[][] }>).filter((f) => /^(mole|scrub|wood|park)$/.test(f.k) && f.r?.length).flatMap((f) => f.r!) : [];
+  const onLand = (p: P2) => islands.some((r) => inside(p, r));
   // ... and on the roadway, where slim "crowns" are traffic-light and catenary masts (Berliner Platz had two
   // 1.6 m wide, 16 m tall "trees" between the tracks): segments of roads and tram lines in a 50 m hash
   const ROADWAY = /^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$/;
@@ -677,7 +690,7 @@ if (LOD2) {
   for (const [i, c] of cs.entries()) {
     if (foliage && !foliage[i]) { bare++; continue; }
     const [lat, lon] = fromXy(c.e, c.n), p = toEnu(lon, lat);
-    if (onDeck([p[0], p[1]]) || overWater([p[0], p[1]]) || deepWater([p[0], p[1]], c.r)) { bridged++; continue; }
+    if (onDeck([p[0], p[1]]) || ((overWater([p[0], p[1]]) || deepWater([p[0], p[1]], c.r)) && !onLand([p[0], p[1]]))) { bridged++; continue; }
     if (wallEdge(c)) { edges++; continue; }
     if (region.sources === "lgl" && (c.r < 2.5 || c.h > 5 * c.r) && onRoadway([p[0], p[1]])) { poles++; continue; }
     // there, cranes and masts are tall and slim: a tree is wide for its height and under ~25 m
@@ -971,7 +984,7 @@ let osmCount = 0;
 const tallTowers: Array<{ ring: P2[]; h: number; name?: string }> = [];
 const structures: Array<{ rings: Rings; structure: Structure; t: Record<string, string> }> = []; // landmarks.ts STRUCTURES
 const tops: Array<{ ring: P2[]; name: string }> = []; // landmarks.ts TOPS
-const fountains: Array<{ ring?: P2[]; at?: P2 }> = [];
+const fountains: Array<{ ring?: P2[]; at?: P2; t: Record<string, string> }> = [];
 const arcades: Array<{ ring: P2[]; name: string }> = []; // landmarks.ts ARCADES
 const rebuilds: Array<{ ring: P2[]; key: string }> = []; // landmarks.ts REBUILDS
 const parts: Array<{ ring: P2[]; h: number; min: number; t: Record<string, string> }> = [];
@@ -986,8 +999,9 @@ for (const el of osm.elements) {
     continue;
   }
   if (t.amenity === "fountain" && LOD2) { // nDOM reads fountain sculptures as tree crowns
-    if (el.type === "node") { const q = toEnu(el.lon, el.lat); fountains.push({ at: [q[0], q[1]] }); }
-    else if (el.type === "way" && el.geometry?.length >= 4) { const ring = ringFromLonLat(el.geometry.map((q: any) => [q.lon, q.lat])); if (ring) fountains.push({ ring }); }
+    if (el.type === "node") { const q = toEnu(el.lon, el.lat); fountains.push({ at: [q[0], q[1]], t }); }
+    else if (el.type === "way" && el.geometry?.length >= 4) { const ring = ringFromLonLat(el.geometry.map((q: any) => [q.lon, q.lat])); if (ring) fountains.push({ ring, t }); }
+    else if (el.type === "relation") { const outer = osmRings(el).outer[0]; if (outer?.length >= 3) fountains.push({ ring: outer, t }); }
     if (!t.building) continue;
   }
   if (el.type === "node" && t.natural === "tree") {
@@ -1459,11 +1473,20 @@ if (STYLED) {
     console.log(`  catenary masts: ${masts.length} on ${lines.length} electrified way(s)`);
   }
   // named bridges (bridgemodels.ts) on their OSM outline
+  const statues = existsSync(join(raw, "osm-furniture.json")) ? readJson(join(raw, "osm-furniture.json")).elements
+    .filter((n: any) => n.type === "node" && n.tags?.artwork_type === "statue" && n.tags?.location === "bridge")
+    .map((n: any) => { const p = toEnu(n.lon, n.lat); return { p: [p[0], p[1]] as P2, h: parseFloat(n.tags.height) || 4.5 }; }) : [];
   for (const e of ways) {
     const model = BRIDGES[e.tags?.wikidata ?? ""];
     if (!model || e.tags.man_made !== "bridge" || !(e.geometry?.length >= 4)) continue;
     const ring = e.geometry.map((q: any) => { const p = toEnu(q.lon, q.lat); return [p[0], p[1]] as P2; });
-    pushAll(meshes, model(ring, { ground: groundAt, deckAt }).map(fromPiece));
+    if (CLEARS_LOD2.has(e.tags.wikidata)) for (let i = meshes.length - 1; i >= 0; i--) {
+      const m = meshes[i] as Mesh & { fn?: string };
+      if (!m.fn?.startsWith("53") || !m.footprint?.length) continue;
+      const c = centre(m.footprint);
+      if (inside(c, ring) || ring.some((q: P2) => Math.hypot(q[0] - c[0], q[1] - c[1]) < 40)) meshes.splice(i, 1);
+    }
+    pushAll(meshes, model(ring, { ground: groundAt, deckAt, statues }).map(fromPiece));
     console.log(`  bridge ${e.tags.name}: model`);
   }
 }
@@ -1580,9 +1603,23 @@ if (STYLED && styleOf(region.style).playgrounds && existsSync(join(raw, "osm-pla
   pushAll(meshes, pieces.map(fromPiece));
   console.log(`  playgrounds: ${layout.items.length} pieces of equipment`);
 }
+if (STYLED && styleOf(region.style).passages && existsSync(join(raw, "osm-passages.json"))) {
+  const buildings = (meshes as Mesh[]).filter((m) => m.footprint?.length >= 3 && !(m.look && m.look.bare));
+  const arches = passages(readJson(join(raw, "osm-passages.json")).elements, (lon, lat) => { const e = toEnu(lon, lat); return [e[0], e[1]]; }, groundAt, buildings, inside);
+  pushAll(meshes, arches.map(fromPiece));
+  console.log(`  building passages: ${arches.length / 2} archways`);
+}
+if (STYLED && styleOf(region.style).fountains) {
+  if (region.sources === "bayern") {
+    const open = fountains.filter((f) => !f.t.height);
+    const hs = await bayern.standHeights(open.map((f) => { const c = f.at ?? centre(f.ring!), [la, lo] = enuToLlh([c[0], c[1], 0]); return toUtm(la, lo) as [number, number]; }), 1.5, bbox);
+    open.forEach((f, i) => { if (hs[i] > 1.5 && hs[i] < 25) f.t = { ...f.t, height: hs[i].toFixed(1), "height:source": "dom" }; });
+  }
+  pushAll(meshes, fountains.flatMap((f) => fountain(f, groundAt)).map(fromPiece));
+}
 // presets streetLamps, roofsOnPosts (props.ts, osm-furniture.json)
 const STYLE_PRESET = styleOf(region.style);
-if (STYLED && (STYLE_PRESET.streetLamps || STYLE_PRESET.roofsOnPosts || STYLE_PRESET.streetFurniture) && existsSync(join(raw, "osm-furniture.json"))) {
+if (STYLED && (STYLE_PRESET.streetLamps || STYLE_PRESET.roofsOnPosts || STYLE_PRESET.streetFurniture || STYLE_PRESET.artworks || STYLE_PRESET.waterSlides) && existsSync(join(raw, "osm-furniture.json"))) {
   const furniture = readJson(join(raw, "osm-furniture.json")), en = (lon: number, lat: number): P2 => { const e = toEnu(lon, lat); return [e[0], e[1]]; };
   const cs = [[bbox[0], bbox[1]], [bbox[0], bbox[3]], [bbox[2], bbox[1]], [bbox[2], bbox[3]]].map(([la, lo]) => toEnu(lo, la));
   const ex = [Math.min(...cs.map((c) => c[0])) - 50, Math.min(...cs.map((c) => c[1])) - 50, Math.max(...cs.map((c) => c[0])) + 50, Math.max(...cs.map((c) => c[1])) + 50];
@@ -1608,9 +1645,15 @@ if (STYLED && (STYLE_PRESET.streetLamps || STYLE_PRESET.roofsOnPosts || STYLE_PR
     return out;
   };
   if (STYLE_PRESET.streetFurniture) {
-    const f = streetFurniture(furniture, en, groundAt, inBox, road);
+    const f = streetFurniture(furniture, en, groundAt, inBox, road, STYLE_PRESET.country);
     pushAll(meshes, f.pieces.map(fromPiece));
     console.log(`  street furniture: ${Object.entries(f.counts).map(([k, v]) => `${v} ${k}`).join(", ")}`);
+  }
+  if (STYLE_PRESET.pavedLots) pushAll(meshes, liftGates(furniture, en, groundAt, inBox, road).map(fromPiece));
+  if (STYLE_PRESET.waterSlides) pushAll(meshes, waterSlides(furniture, en, groundAt, inBox).map(fromPiece));
+  if (STYLE_PRESET.artworks) {
+    const fountainTop = (p: P2) => { const f = fountains.find((f) => (f.ring ? inside(p, f.ring) : Math.hypot(p[0] - f.at![0], p[1] - f.at![1]) < 2)); return f ? Math.max(0, (parseFloat(f.t.height) || 0) - (f.t["height:source"] === "dom" ? 3.2 : 0)) : 0; };
+    pushAll(meshes, artworks(furniture, en, groundAt, inBox, fountainTop).map(fromPiece));
   }
   if (STYLE_PRESET.streetLamps) {
     const lamps = streetLamps(furniture, en, groundAt, inBox, (p) => road(p, 15)?.q ?? null);

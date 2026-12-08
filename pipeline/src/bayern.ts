@@ -18,6 +18,9 @@ import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import sharp from "sharp";
 import { crownRadii, type Crown } from "./canopy.ts";
+import { fitBuilding } from "./fitroof.ts";
+import { capOf, Footprints, notABuilding, type OsmOutline, osmKind } from "./gugik.ts";
+import { LGL_LOD2, type Lod2Building, meshOf, type Surface } from "./lod2.ts";
 import { boxTouchesOutline } from "./outline.ts";
 import { RAW } from "./paths.ts";
 import { fromUtm, toUtm } from "./utm.ts";
@@ -27,11 +30,13 @@ const UA = { "User-Agent": "isometric-world/0.3 (open-data isometric map)" };
 const HOSTS = ["https://download1.bayernwolke.de", "https://download2.bayernwolke.de"];
 const LOTS = "https://geodaten.bayern.de/odd/m/8/baeume3d/kml/Einzelbaumstandorte.kml";
 
-type Product = "lod2" | "dgm1";
+type Product = "lod2" | "dgm1" | "dop40" | "dom20";
 /** tile size (km), remote path, local file of a tile by its south-west corner (km) */
 const SPEC: Record<Product, { km: number; url: (e: number, n: number) => string; file: (e: number, n: number) => string }> = {
   lod2: { km: 2, url: (e, n) => `/a/lod2/citygml/${e}_${n}.gml`, file: (e, n) => join(DIR, "lod2", `${e}_${n}.gml.gz`) },
   dgm1: { km: 1, url: (e, n) => `/a/dgm/dgm1/${e}_${n}.tif`, file: (e, n) => join(DIR, "dgm1", `${e}_${n}.tif`) },
+  dom20: { km: 1, url: (e, n) => `/a/dom20/DOM/32${e}_${n}_20_DOM.tif`, file: (e, n) => join(DIR, "dom20", `${e}_${n}.tif`) },
+  dop40: { km: 1, url: (e, n) => `/a/dop40/data/32${e}_${n}.tif`, file: (e, n) => join(DIR, "dop40", `${e}_${n}.jpg`) },
 };
 
 /** UTM32 extent of a bbox [s, w, n, e]: [minE, minN, maxE, maxN] (m). */
@@ -82,7 +87,7 @@ export async function download(p: Product, bbox: number[]) {
       // a tile Bavaria doesn't have is remembered, so the next run doesn't ask again
       if (!buf) { writeFileSync(`${file}.none`, ""); console.log(`  ${p} ${e}_${n}: none (outside Bavaria?)`); continue; }
       // a temp name per process: two fetches of overlapping areas may download the same tile at once
-      writeFileSync(`${file}.${process.pid}.tmp`, p === "lod2" ? gzipSync(buf) : buf);
+      writeFileSync(`${file}.${process.pid}.tmp`, p === "lod2" ? gzipSync(buf) : p === "dop40" ? await sharp(buf).resize(4000, 4000).jpeg({ quality: 88 }).toBuffer() : buf);
       renameSync(`${file}.${process.pid}.tmp`, file);
       console.log(`  ${p} ${e}_${n} (${done}/${total})`);
     }
@@ -117,6 +122,11 @@ export async function rasterSampler(_p: "dgm1", bbox: number[]) {
     return (v00 * (1 - ax) + v10 * ax) * (1 - ay) + (v01 * (1 - ax) + v11 * ax) * ay;
   };
   return { at, px };
+}
+
+export function orthoChunks(bbox: number[]): Array<{ e: number; n: number; size: number; px: number; file: string }> {
+  return tiles("dop40", bbox).filter(([e, n]) => existsSync(SPEC.dop40.file(e, n)))
+    .map(([e, n]) => ({ e: e * 1000, n: n * 1000, size: 1000, px: 0.25, file: SPEC.dop40.file(e, n) }));
 }
 
 /** Every LoD2 CityGML document (2 km tile) touching a bbox, as text; parse with lod2.ts parseLod2 (its default
@@ -231,6 +241,100 @@ function insideRing([x, y]: [number, number], r: Array<[number, number]>) {
     if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
   }
   return c;
+}
+
+async function domCell(e: number, n: number): Promise<Float32Array | null> {
+  const file = SPEC.dom20.file(e, n);
+  if (!existsSync(file)) return null;
+  const { data, info } = await sharp(file).extractChannel(0).raw({ depth: "float" }).toBuffer({ resolveWithObject: true });
+  const v = new Float32Array(data.buffer.slice(data.byteOffset, data.byteOffset + data.length)), W = info.width, out = new Float32Array(2500 * 2500);
+  for (let y = 0; y < 2500; y++) for (let x = 0; x < 2500; x++) {
+    let m = -Infinity;
+    for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) m = Math.max(m, v[(2 * y + dy) * W + 2 * x + dx]);
+    out[y * 2500 + x] = m < -1000 ? NaN : m;
+  }
+  return out;
+}
+
+export async function missingBuildings(have: Lod2Building[], osm: OsmOutline[], bbox: number[], geoid: number): Promise<Lod2Building[]> {
+  const terrain = (await rasterSampler("dgm1", bbox)).at, cells = new Map<string, Float32Array | null>();
+  const surface = (x: number, y: number) => {
+    const c = cells.get(`${Math.floor(x / 1000)}_${Math.floor(y / 1000)}`);
+    if (!c) return NaN;
+    return c[(2499 - Math.floor((y % 1000) / 0.4)) * 2500 + Math.floor((x % 1000) / 0.4)];
+  };
+  const index = new Footprints(), [e0, n0, e1, n1] = utmBox(bbox), added: Lod2Building[] = [];
+  for (const b of have) for (const r of b.xy) index.add(r);
+  const todo = osm.filter((o) => !notABuilding(o.tags)).map((o) => ({ o, ring: o.ring.map(([la, lo]) => toUtm(la, lo) as [number, number]) }))
+    .filter(({ ring }) => { const c = ring[0]; return ring.length >= 4 && c[0] >= e0 && c[0] <= e1 && c[1] >= n0 && c[1] <= n1; })
+    .sort((a, b) => Math.floor(a.ring[0][0] / 1000) - Math.floor(b.ring[0][0] / 1000) || Math.floor(a.ring[0][1] / 1000) - Math.floor(b.ring[0][1] / 1000));
+  let unseen = 0;
+  for (const { o, ring } of todo) {
+    if (index.covered(ring) > 0.3) continue;
+    const keys = new Set(ring.map(([x, y]) => `${Math.floor(x / 1000)}_${Math.floor(y / 1000)}`));
+    for (const k of keys) if (!cells.has(k)) { const [e, n] = k.split("_").map(Number); cells.set(k, await domCell(e, n)); }
+    for (const k of [...cells.keys()]) if (cells.size > 6 && !keys.has(k)) cells.delete(k);
+    const [kind] = osmKind(o.tags), storeys = parseInt(o.tags["building:levels"]) || 0;
+    if (o.tags.building === "grandstand") {
+      const m = terraced(o.id, ring, surface, terrain, geoid);
+      if (m) { added.push(m); index.add(ring); }
+      continue;
+    }
+    const f = fitBuilding(ring, { surface, terrain }, o.tags.man_made ? 60 : capOf(kind, storeys));
+    if (!f) { unseen++; continue; }
+    const c = ring.reduce((a, p) => [a[0] + p[0] / ring.length, a[1] + p[1] / ring.length], [0, 0]);
+    const m = meshOf(o.id, "", f.roofType, [], f.surfaces, fromUtm(c[0], c[1]), geoid, LGL_LOD2);
+    if (!m) continue;
+    Object.assign(m, { kind, ...(storeys ? { storeys } : {}) });
+    added.push(m); index.add(ring);
+  }
+  console.log(`  missing buildings: +${added.length} OSM outlines fitted to DOM20 (${unseen} without a roof in it)`);
+  return added;
+}
+
+export async function standHeights(pts: Array<[number, number]>, r: number, bbox: number[]): Promise<number[]> {
+  const terrain = (await rasterSampler("dgm1", bbox)).at, cells = new Map<string, Float32Array | null>(), out: number[] = [];
+  for (const [e, n] of pts) {
+    let top = -Infinity;
+    for (let y = n - r; y <= n + r; y += 0.4) for (let x = e - r; x <= e + r; x += 0.4) {
+      const k = `${Math.floor(x / 1000)}_${Math.floor(y / 1000)}`;
+      if (!cells.has(k)) { const [ce, cn] = k.split("_").map(Number); cells.set(k, await domCell(ce, cn)); }
+      const c = cells.get(k);
+      if (c) top = Math.max(top, c[(2499 - Math.floor((y % 1000) / 0.4)) * 2500 + Math.floor((x % 1000) / 0.4)]);
+    }
+    out.push(top - terrain(e, n));
+  }
+  return out;
+}
+
+function terraced(id: string, ring: Array<[number, number]>, surface: (x: number, y: number) => number, terrain: (x: number, y: number) => number, geoid: number): Lod2Building | null {
+  const inRing = (x: number, y: number) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) if ((ring[i][1] > y) !== (ring[j][1] > y) && x < ((ring[j][0] - ring[i][0]) * (y - ring[i][1])) / (ring[j][1] - ring[i][1]) + ring[i][0]) c = !c; return c; };
+  const cx = ring.reduce((a, p) => a + p[0], 0) / ring.length, cy = ring.reduce((a, p) => a + p[1], 0) / ring.length;
+  let xx = 0, xy = 0, yy = 0;
+  for (const [x, y] of ring) { xx += (x - cx) ** 2; xy += (x - cx) * (y - cy); yy += (y - cy) ** 2; }
+  const t = 0.5 * Math.atan2(2 * xy, xx - yy), u = [Math.cos(t), Math.sin(t)], v = [-u[1], u[0]];
+  const loc = ring.map(([x, y]) => [(x - cx) * u[0] + (y - cy) * u[1], (x - cx) * v[0] + (y - cy) * v[1]]);
+  const [a0, a1] = [Math.min(...loc.map((q) => q[0])), Math.max(...loc.map((q) => q[0]))], [b0, b1] = [Math.min(...loc.map((q) => q[1])), Math.max(...loc.map((q) => q[1]))];
+  const P = (a: number, b: number) => [cx + u[0] * a + v[0] * b, cy + u[1] * a + v[1] * b];
+  const base = Math.min(...ring.map(([x, y]) => terrain(x, y)).filter(Number.isFinite));
+  if (!Number.isFinite(base)) return null;
+  const surfaces: Surface[] = [], DA = 1.6, DB = 0.8;
+  for (let a = a0; a < a1; a += DA) for (let b = b0; b < b1; b += DB) {
+    const [mx, my] = P(a + DA / 2, b + DB / 2);
+    if (!inRing(mx, my)) continue;
+    const hs = [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75], [0.5, 0.5]].map(([fa, fb]) => surface(...(P(a + DA * fa, b + DB * fb) as [number, number]))).filter(Number.isFinite).sort((p, q) => p - q);
+    if (!hs.length) continue;
+    const top = hs[hs.length >> 1];
+    if (top - base < 0.5 || top - base > 40) continue;
+    const c = [P(a, b), P(a + DA, b), P(a + DA, b + DB), P(a, b + DB)];
+    surfaces.push({ kind: "RoofSurface", rings: [c.flatMap(([x, y]) => [x, y, top])] });
+    for (let i = 0; i < 4; i++) { const A = c[i], B = c[(i + 1) % 4]; surfaces.push({ kind: "WallSurface", rings: [[A[0], A[1], base, B[0], B[1], base, B[0], B[1], top, A[0], A[1], top]] }); }
+  }
+  if (!surfaces.length) return null;
+  surfaces.push({ kind: "GroundSurface", rings: [ring.flatMap(([x, y]) => [x, y, base])] });
+  const m = meshOf(id, "", "1000", [], surfaces, fromUtm(cx, cy), geoid, LGL_LOD2);
+  if (m) Object.assign(m, { kind: "other", look: { roof: [0.74, 0.75, 0.77], wall: [0.8, 0.8, 0.78], style: 4, bare: 1 } });
+  return m;
 }
 
 export { fromUtm, toUtm };

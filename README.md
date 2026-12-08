@@ -577,7 +577,7 @@ a field: `fetch` (fetches only what is missing, such as `osm-power.json`), then 
 | `eaves` | roof overhangs, gutters | LoD2 roofs | on | – | on | – | on |
 | `trunks` | broadleaf crowns on a trunk | | – | – | on | – | – |
 | `streetDetail` | OSM sidewalks and surfaces | | on | – | on | – | on |
-| `lawns` | lawns where the orthophoto is green | `gugik` | – | – | on | – | – |
+| `lawns` | lawns where the orthophoto is green; with it, plain land is no longer drawn green | `gugik`, `bayern` | – | – | on | – | – |
 | `richTrees` | lobed crowns, species shapes | | – | – | on | – | – |
 | `bushes` | bushes from the low surface model | `gugik` | – | – | on | – | – |
 | `bridgeDetail` | bridge decks, parapets, piers | | on | – | on | – | on |
@@ -614,6 +614,16 @@ a field: `fetch` (fetches only what is missing, such as `osm-power.json`), then 
 | `osmLevels` | storeys of OSM buildings without `height` or `building:levels`, by kind and footprint | no `sources` (OSM buildings) | – | – | – | on | – |
 | `softBanks` | rivers smoothed along their fall, banks eased down to the water | no `sources` (Copernicus terrain) | – | – | – | on | – |
 | `townRoofs` | OSM homes and old-town blocks without `roof:shape` gabled on any outline (ridge along the unshared walls); OSM and UrbIS pitched roofs slate or tile | OSM buildings, UrbIS (`bxl`) | – | – | – | – | ≤ 24 m, ≤ 900 m², 60 % slate |
+| `moles` | moles and training walls (`landuse=mole`) as stone | | – | – | – | – | – |
+| `passages` | archways where OSM `tunnel=building_passage` ways cross a wall | `osm-passages.json` | – | – | – | – | – |
+| `fountains` | OSM fountains: basin, water, column or obelisk by their height | | – | – | – | – | – |
+| `artworks` | OSM statues, busts and sculptures on a plinth, or on the fountain they stand in | `osm-furniture.json` | – | – | – | – | – |
+| `waterSlides` | OSM water slides: tube, posts, start tower | `osm-furniture.json` | – | – | – | – | – |
+| `osmBuildings` | OSM buildings LoD2 lacks, roofs fitted to the DOM20 surface model | `bayern`, `osm-buildings.json` | – | – | – | – | – |
+| `pavedLots` | stone-paved parking lots (`surface=sett`/paving) drawn paved, their aisles not as roads, lift gates | `osm-parking.json`, `osm-furniture.json` | – | – | – | – | – |
+| `country` | street furniture of this country: Polish or German flags and signs, no German Stolpersteine or plaques | `osm-furniture.json` | pl | pl | pl | pl | pl |
+| `tramRails` | tram tracks as grooved rails in the street, not on a ballast bed | | – | – | – | – | – |
+| `darkPaving` | paths, pavements, squares and courtyards grey stone with a cobble texture | | – | – | – | – | – |
 
 ## Licence
 
