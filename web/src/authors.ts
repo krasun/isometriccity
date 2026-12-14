@@ -132,6 +132,21 @@ export const AUTHORS: Record<string, Author> = {
     ],
     cities: [{ slug: "bratislava", title: "Bratislava", href: "https://bratislava.jantursky.com/" }],
   },
+  "gaetano-chiriaco": {
+    name: "Gaetano Chiriaco", url: "https://gaetanochiriaco.github.io/minimal-portfolio",
+    role: "AI research scientist at LINKS Foundation",
+    bio: [
+      "Gaetano is an AI research scientist at LINKS Foundation in Turin. He works on computer vision for remote sensing and 3D data: flood and wildfire mapping from satellite imagery and segmentation of LiDAR point clouds.",
+      "He holds an MS in Data Science from the University of Milano-Bicocca and a BS in Big Data Statistics from the University of Salerno.",
+    ],
+    social: { github: "https://github.com/gaetanochiriaco", linkedin: "https://www.linkedin.com/in/gaetano-chiriaco/" },
+    projects: [
+      { name: "GEOID-Flood", url: "https://arxiv.org/abs/2608.02315", text: "Multi-modal benchmark for flood segmentation from Sentinel-1, Sentinel-2 and DEM." },
+      { name: "Turin3D", url: "https://arxiv.org/abs/2504.05882", text: "Aerial LiDAR dataset for urban 3D semantic segmentation." },
+      { name: "Wildfire monitoring", url: "https://wildfires.gaia-project.cloud", text: "Real-time active-fire maps from VIIRS, MTG/MSG and Sentinel data." },
+    ],
+    cities: [{ slug: "agropoli", title: "Agropoli" }],
+  },
   "jaba-shavishvili": {
     name: "Jaba Shavishvili", url: "https://jabashavishvili.com/",
     role: "Founder of the Tbilisi Hip-Hop Festival",

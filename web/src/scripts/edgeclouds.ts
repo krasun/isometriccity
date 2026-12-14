@@ -32,7 +32,8 @@ const IDLE_MS = 33;
 const VERT = `#version 300 es
 in vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }`;
 
-const FRAG = `#version 300 es
+/** `tight` (effects.edgeClouds "tight"): the fog and the bank hug the edge, for a small map the default bank would bury. */
+const frag = (tight: boolean) => `#version 300 es
 precision highp float;
 uniform vec2 uRes;       // buffer px
 uniform float uScale;    // device px per buffer px
@@ -142,16 +143,16 @@ void main() {
   float sd = sdAt(art);
   // fog on the ground: opaque over the dark rim, wisps a few hundred metres onto the map
   float fw = fbm(q / 2600. + 1.7, mpp / 2600., 4);
-  float fog = max((1. - smoothstep(80., 900., sd + (fw - .5) * 800.)) * (.85 + .15 * fw), 1. - smoothstep(100., 300., sd));
+  float fog = max((1. - smoothstep(${tight ? "0., 400., sd + (fw - .5) * 400." : "80., 900., sd + (fw - .5) * 800."})) * (.85 + .15 * fw), 1. - smoothstep(100., 300., sd));
   vec4 c = vec4(vec3(.875, .896, .929) * fog, fog);
   const float NONE = -1e6;
   float sh1, sh2, sh3, sh4, onMap = 1. - fog;
   // a low deck of small cells far out; the bank on the edge, crisp, reaching onto the map; big heaps above the sea
-  vec4 s = layer(art, mpp, Layer(300., 2400., .01, .62, 0., vec2(1.2, .45), .72, -2500., 300., NONE, NONE + 1., 3.1, .35, 0., 1., 0., 0.), onMap, sh1);
-  vec4 e = layer(art, mpp, Layer(650., 2300., .022, .6, 1., vec2(1.6, .6), .95, 600., 2300., -5000., -2200., 11.3, .08, 0., 1., .05, .26), onMap, sh2);
+  vec4 s = layer(art, mpp, Layer(300., 2400., .01, .62, 0., vec2(1.2, .45), .72, -2500., ${tight ? "100." : "300."}, NONE, NONE + 1., 3.1, .35, 0., 1., 0., 0.), onMap, sh1);
+  vec4 e = layer(art, mpp, Layer(650., 2300., .022, .6, 1., vec2(1.6, .6), .95, ${tight ? "-400., 250." : "600., 2300."}, -5000., -2200., 11.3, .08, 0., 1., ${tight ? "0." : ".05"}, .26), onMap, sh2);
   vec4 u = layer(art, mpp, Layer(1200., 5200., .04, .5, .3, vec2(2., .75), .7, -5000., -800., NONE, NONE + 1., 7.7, 0., 0., 1., 0., .15), onMap, sh3);
   // thin streaks high above, over the sea and here and there over the map
-  vec4 v = layer(art, mpp, Layer(2500., 7000., .07, 0., 0., vec2(4., 1.5), .62, -1500., 4000., NONE, NONE + 1., 19.9, 0., .65, .42, 0., 0.), onMap, sh4);
+  vec4 v = layer(art, mpp, Layer(2500., 7000., .07, 0., 0., vec2(4., 1.5), .62, -1500., ${tight ? "150." : "4000."}, NONE, NONE + 1., 19.9, 0., .65, .42, 0., 0.), onMap, sh4);
   // shade on the map (not on the fog), under the clouds
   float shade = clamp(sh2 + sh3, 0., .32) * onMap;
   c = vec4(c.rgb * (1. - shade) + vec3(.1, .13, .24) * shade, c.a + shade * (1. - c.a));
@@ -186,6 +187,24 @@ function distance(inside: Uint8Array, W: number, H: number): Float32Array {
   return d;
 }
 
+/** Off-map pixels no path joins to the outside become map (tight: dark spots inside a small town read as edge). */
+function fillEnclosed(map: Uint8Array, W: number, H: number) {
+  const outside = new Uint8Array(W * H), stack: number[] = [];
+  for (let x = 0; x < W; x++) stack.push(x, (H - 1) * W + x);
+  for (let y = 0; y < H; y++) stack.push(y * W, y * W + W - 1);
+  while (stack.length) {
+    const i = stack.pop()!;
+    if (outside[i] || map[i]) continue;
+    outside[i] = 1;
+    const x = i % W, y = (i / W) | 0;
+    if (x > 0) stack.push(i - 1);
+    if (x < W - 1) stack.push(i + 1);
+    if (y > 0) stack.push(i - W);
+    if (y < H - 1) stack.push(i + W);
+  }
+  for (let i = 0; i < W * H; i++) if (!map[i] && !outside[i]) map[i] = 1;
+}
+
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 export class EdgeClouds {
@@ -207,7 +226,7 @@ export class EdgeClouds {
    * @param span    art px one of those tiles covers
    * @param enu2px  the camera's ENU → art px matrix
    */
-  static async create(tiles: Array<{ x: number; y: number; url: string }>, span: number, enu2px: number[][]) {
+  static async create(tiles: Array<{ x: number; y: number; url: string }>, span: number, enu2px: number[][], tight = false) {
     const e = new EdgeClouds();
     // the mask: the coarse tiles side by side, room around them for the sea of cloud; what is not background is map
     const xs = tiles.map((t) => t.x), ys = tiles.map((t) => t.y), x0 = Math.min(...xs), y0 = Math.min(...ys);
@@ -226,6 +245,10 @@ export class EdgeClouds {
       map[i] = px[i * 4 + 3] > 128 && d > 48 ? 1 : 0; // the faded rim's darker half is outside: under the fog
       off[i] = 1 - map[i];
     }
+    if (tight) {
+      fillEnclosed(map, W, H);
+      for (let i = 0; i < W * H; i++) off[i] = 1 - map[i];
+    }
     const din = distance(map, W, H), dout = distance(off, W, H), sd = new Float32Array(W * H);
     for (let i = 0; i < W * H; i++) sd[i] = ((map[i] ? din[i] : -dout[i]) * m) / 1000;
     e.at = [x0 * span - PAD * app, y0 * span - PAD * app, app, W, H];
@@ -235,11 +258,11 @@ export class EdgeClouds {
     e.up = [ux, uy];
     const lx = (d * -0.6 - b * -1) / det, ly = (-cc * -0.6 + a * -1) / det, ll = Math.hypot(lx, ly);
     e.light = [lx / ll, ly / ll];
-    if (!e.initGl(sd, W, H)) e.fog = e.fogCanvas(sd, W, H);
+    if (!e.initGl(sd, W, H, tight)) e.fog = e.fogCanvas(sd, W, H);
     return e;
   }
 
-  private initGl(sd: Float32Array, W: number, H: number): boolean {
+  private initGl(sd: Float32Array, W: number, H: number, tight: boolean): boolean {
     const gl = this.canvas.getContext("webgl2", { premultipliedAlpha: true, antialias: false, preserveDrawingBuffer: true }); // kept: idle frames reuse it
     if (!gl) return false;
     const shader = (type: number, src: string) => {
@@ -248,7 +271,7 @@ export class EdgeClouds {
       if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { console.warn("edge clouds:", gl.getShaderInfoLog(s)); return null; }
       return s;
     };
-    const vs = shader(gl.VERTEX_SHADER, VERT), fs = shader(gl.FRAGMENT_SHADER, FRAG);
+    const vs = shader(gl.VERTEX_SHADER, VERT), fs = shader(gl.FRAGMENT_SHADER, frag(tight));
     if (!vs || !fs) return false;
     const prog = gl.createProgram()!;
     gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);

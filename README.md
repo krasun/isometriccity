@@ -210,6 +210,16 @@ npm run archive -- --tar <url> --sha256 <hex>   # stream a contributor's tar of 
   backup had no `raw/` and `ground/`) needs `npm run fetch` and `npm run ground` for each area first.
 - Same auth as publish; with an R2 access key (`R2_ACCESS_KEY_ID`) it runs 16 at a time instead of ~4 files/s.
   `ARCHIVE_BUCKET` points it elsewhere.
+- **Streaming a region** (`pipeline/src/stream.ts`): build and publish it one area at a time, with only that
+  area's pictures on the disk. For each area: `pull --area` (its files, other areas' tiles under it), `fetch` if its
+  raw data isn't there, `ground` and `scene` where missing, `render` (and `--real`), `archive` and
+  `archive --verify --only` (every local file of the area archived as it is here), `export --partial` of the whole
+  region, `publish`, then its renders, scene and raw files are deleted (not `roads.json`/`rails.json` and the small
+  files export reads). Finished areas are listed in `data/stream/<region>.json`, so a stopped run resumes.
+  ```sh
+  NODE_OPTIONS=--max-old-space-size=12288 npm run stream -- agropoli --skip agropoli-borgo -j 4
+  npm run stream -- agropoli --keep     # build, archive and publish, delete nothing
+  ```
 
 ### Contributing a city
 
@@ -559,6 +569,38 @@ roofs from their tags, tree crowns from land cover (`greenery.ts`, `species.ts`)
 Where OSM rarely tags roofs, the preset field `townRoofs` gables the homes and old-town blocks (Brussels).
 Only Tel Aviv keeps the plain render.
 
+**Agropoli** (region `agropoli`, `sources: "campania"`, `look: "styled"`, `style: "cilento"`) on the Cilento coast:
+
+- Data (`campania.ts`, all CC BY 4.0): building footprints from the Agenzia delle Entrate cadastre (traced from
+  its INSPIRE WMS, the WFS serves only parcels; OSM outlines where the cadastre has none, named landmarks keep
+  OSM's), each with a roof fitted to the MASE PST LiDAR surface model (`fitroof.ts`, in UTM 33N), PST 2 m terrain
+  (the Regione Campania CTR 2020 5 m DTM where the LiDAR has no data, Copernicus at sea), tree crowns from PST
+  DSM − DTM, and what each building is (church, castle, tower, ruin) from the CTR 2020 Database Topografico.
+  Without a photo, roofs take a tile, terrace or sheet-metal colour from a mix by district and footprint size;
+  the old town (`oldTown`) has older, darker tile.
+- Look: styled, preset "cilento" (`styles.ts`): warm plaster palettes, short eaves, the poland preset's detail
+  without its orthophoto features.
+- `fetch` downloads PST and CTR where they are missing (`sources/campania.fetch.ts`, no login): the PST 2 m DTM and
+  DSM First sheets over the area through the [Banca Dati PST](https://sim.mase.gov.it/pst/)'s own download API
+  into `data/raw/pst/extracted/`; each comune's CTR 2020 `DTM_5k.zip` and `DBT_5K.zip` from its folder on the
+  Regione's SharePoint (the guest link in the download index of
+  [geomaps.regione.campania.it](https://geomaps.regione.campania.it)) into `data/raw/ctr2020/extracted/dtm/*.asc`
+  and `data/raw/ctr2020/extracted/dbt/<comune>/`. Both are shared raw data, downloaded once.
+- Areas: `agropoli` (the town, ~6 × 6 km: Trentova to the north end of the lungomare) and `agropoli-borgo` (a test
+  patch: the castle, the Borgo Medievale and the Porta Monumentale).
+- The map is the realistic view (`render --real`, into `render-real/`); the plain render is the raw view (`P`).
+  The whole town needs a 12 GB Node heap in `scene` and `render` (`NODE_OPTIONS=--max-old-space-size=12288`).
+
+```sh
+npm run fetch -- agropoli-borgo               # cadastre footprints (WMS, traced), OSM
+npm run ground -- agropoli-borgo && npm run scene -- agropoli-borgo
+npm run render -- agropoli-borgo -j 2         # the plain render (raw view)
+npm run render -- agropoli-borgo -j 2 --real  # the realistic view (the map)
+npm run export -- agropoli-borgo
+
+NODE_OPTIONS=--max-old-space-size=12288 npm run scene -- agropoli   # the whole town
+```
+
 ### Look features (style presets)
 
 Everything the styled look can draw is a field of `StylePreset` in `pipeline/src/styles.ts`, documented there; a
@@ -569,61 +611,69 @@ switches fields on or off in its own. A field that needs data beyond OSM does no
 a field: `fetch` (fetches only what is missing, such as `osm-power.json`), then `ground`, `scene`, `render` and
 `export` per area.
 
-| Field | Draws | Needs | stuttgart | zagreb | poland | tbilisi | brussels |
-|---|---|---|---|---|---|---|---|
-| `castShadow` | sun shadows of buildings and trees | | – | – | on | – | – |
-| `walls` | wall palette per building style | | – | – | on | – | on |
-| `monumental` | building kinds as monumental walls | | – | – | churches | – | – |
-| `eaves` | roof overhangs, gutters | LoD2 roofs | on | – | on | – | on |
-| `trunks` | broadleaf crowns on a trunk | | – | – | on | – | – |
-| `streetDetail` | OSM sidewalks and surfaces | | on | – | on | – | on |
-| `lawns` | lawns where the orthophoto is green; with it, plain land is no longer drawn green | `gugik`, `bayern` | – | – | on | – | – |
-| `richTrees` | lobed crowns, species shapes | | – | – | on | – | – |
-| `bushes` | bushes from the low surface model | `gugik` | – | – | on | – | – |
-| `bridgeDetail` | bridge decks, parapets, piers | | on | – | on | – | on |
-| `bridgeAbutments` | bridge ends carried to the embankment | | on | – | on | – | on |
-| `bridgeParapets` | parapets on both edges of each bridge way, or the outer ones only | | outer | – | both | – | outer |
-| `powerLines` | pylons and conductors | `osm-power.json` | on | – | on | – | on |
-| `playgrounds` | playground equipment | `osm-play.json` | on | – | on | – | on |
-| `waterDetail` | shallows, banks, streams as lines | `osm-water.json` | on | – | on | – | on |
-| `parkedCars` | cars on lots and bays | `osm-parking.json` | on | – | on | – | on |
-| `barriers` | OSM fences, walls, hedges, guard rails | `osm-barriers.json` | – | – | on | – | – |
-| `streetLamps` | street lamps | `osm-furniture.json` | on | – | on | – | on |
-| `roofsOnPosts` | carports, canopies, shelters | `osm-furniture.json` | – | – | on | – | – |
-| `streetFurniture` | stops, benches, flags (Polish), signs | `osm-furniture.json` | – | – | on | – | – |
-| `closedLines` | closed road and path ways kept whole | | on | on | on | on | on |
-| `roofDetail` | tiles, seams, chimneys | | on | – | on | on | on |
-| `bigRoofs` | halls and plant on big flat roofs | | on | – | – | – | on |
-| `flatRoofDetail` | membranes, small roof units | | on | – | – | – | on |
-| `creaseInk` | ink where the surface turns (ridges, roof meets wall) | | 0.55 | – | – | – | 0.55 |
-| `eavesShadow` | soft shadow under the eaves of pitched roofs | | on | – | – | – | on |
-| `insetWindows` | windows set into the wall | | on | – | – | – | on |
-| `wholeWindows` | no windows cut by roofs | | on | – | – | – | on |
-| `constructionSites` | sites with machines and cranes | | on | – | – | – | on |
-| `pitchMarkings` | football pitches, tennis courts, running-track lanes | | on | – | – | – | on |
-| `graves` | rows of graves in cemeteries | | on | – | – | – | on |
-| `greenhouses` | glasshouses (Venlo ridges, panes) and foil tunnels; OSM ones LoD2 lacks built too | LoD2 (ALKIS 2740/2741), `osm-greenhouses.json` | on | – | – | – | – |
-| `pathInk` | inked paths, plazas and lots | | on | – | – | – | on |
-| `gardens` | hedges, fences, bushes, allotments on property lines | ALKIS (`lgl`) | on | – | – | – | on (no data) |
-| `treeShadow` | tree shadows over paths and streets | | on | – | – | – | on |
-| `repaint` | the AI-repaint house style | | on | on | – | on | on |
-| `ink` | ink outlines and ambient occlusion of the post pass: `strength`, crease range, corner darkening | | 0.75 | 0.75 | 0.9 | 0.75 | 0.75 |
-| `sawtoothRoofs` | sawtooth roofs on halls over this size (m²) | | 10000 | – | – | – | 10000 |
-| `osmRoofs` | hipped or gabled roofs in the preset's colours on low OSM houses without `roof:shape`; every mapped shape on any outline | no `sources` (OSM buildings) | – | – | – | on | – |
-| `osmParts` | buildings drawn from their `building:part`s | no `sources`, `osm-building-parts.json` | – | – | – | on | – |
-| `osmLevels` | storeys of OSM buildings without `height` or `building:levels`, by kind and footprint | no `sources` (OSM buildings) | – | – | – | on | – |
-| `softBanks` | rivers smoothed along their fall, banks eased down to the water | no `sources` (Copernicus terrain) | – | – | – | on | – |
-| `townRoofs` | OSM homes and old-town blocks without `roof:shape` gabled on any outline (ridge along the unshared walls); OSM and UrbIS pitched roofs slate or tile | OSM buildings, UrbIS (`bxl`) | – | – | – | – | ≤ 24 m, ≤ 900 m², 60 % slate |
-| `moles` | moles and training walls (`landuse=mole`) as stone | | – | – | – | – | – |
-| `passages` | archways where OSM `tunnel=building_passage` ways cross a wall | `osm-passages.json` | – | – | – | – | – |
-| `fountains` | OSM fountains: basin, water, column or obelisk by their height | | – | – | – | – | – |
-| `artworks` | OSM statues, busts and sculptures on a plinth, or on the fountain they stand in | `osm-furniture.json` | – | – | – | – | – |
-| `waterSlides` | OSM water slides: tube, posts, start tower | `osm-furniture.json` | – | – | – | – | – |
-| `osmBuildings` | OSM buildings LoD2 lacks, roofs fitted to the DOM20 surface model | `bayern`, `osm-buildings.json` | – | – | – | – | – |
-| `pavedLots` | stone-paved parking lots (`surface=sett`/paving) drawn paved, their aisles not as roads, lift gates | `osm-parking.json`, `osm-furniture.json` | – | – | – | – | – |
-| `country` | street furniture of this country: Polish or German flags and signs, no German Stolpersteine or plaques | `osm-furniture.json` | pl | pl | pl | pl | pl |
-| `tramRails` | tram tracks as grooved rails in the street, not on a ballast bed | | – | – | – | – | – |
-| `darkPaving` | paths, pavements, squares and courtyards grey stone with a cobble texture | | – | – | – | – | – |
+| Field | Draws | Needs | stuttgart | zagreb | poland | tbilisi | brussels | cilento |
+|---|---|---|---|---|---|---|---|---|
+| `castShadow` | sun shadows of buildings and trees | | – | – | on | – | – | – |
+| `walls` | wall palette per building style | | – | – | on | – | on | on |
+| `monumental` | building kinds as monumental walls | | – | – | churches | – | – | churches |
+| `eaves` | roof overhangs, gutters | LoD2 roofs | on | – | on | – | on | on |
+| `trunks` | broadleaf crowns on a trunk | | – | – | on | – | – | on |
+| `streetDetail` | OSM sidewalks and surfaces | | on | – | on | – | on | on |
+| `lawns` | lawns where the orthophoto is green; with it, plain land is no longer drawn green | `gugik`, `bayern` | – | – | on | – | – | – |
+| `richTrees` | lobed crowns, species shapes | | – | – | on | – | – | on |
+| `bushes` | bushes from the low surface model | `gugik` | – | – | on | – | – | – |
+| `bridgeDetail` | bridge decks, parapets, piers | | on | – | on | – | on | on |
+| `bridgeAbutments` | bridge ends carried to the embankment | | on | – | on | – | on | on |
+| `bridgeParapets` | parapets on both edges of each bridge way, or the outer ones only | | outer | – | both | – | outer | both |
+| `powerLines` | pylons and conductors | `osm-power.json` | on | – | on | – | on | on |
+| `playgrounds` | playground equipment | `osm-play.json` | on | – | on | – | on | on |
+| `waterDetail` | shallows, banks, streams as lines | `osm-water.json` | on | – | on | – | on | on |
+| `parkedCars` | cars on lots and bays | `osm-parking.json` | on | – | on | – | on | on |
+| `barriers` | OSM fences, walls, hedges, guard rails | `osm-barriers.json` | – | – | on | – | – | on |
+| `streetLamps` | street lamps | `osm-furniture.json` | on | – | on | – | on | on |
+| `roofsOnPosts` | carports, canopies, shelters | `osm-furniture.json` | – | – | on | – | – | on |
+| `streetFurniture` | stops, benches, flags (Polish), signs | `osm-furniture.json` | – | – | on | – | – | on |
+| `closedLines` | closed road and path ways kept whole | | on | on | on | on | on | on |
+| `roofDetail` | tiles, seams, chimneys | | on | – | on | on | on | on |
+| `bigRoofs` | halls and plant on big flat roofs | | on | – | – | – | on | – |
+| `flatRoofDetail` | membranes, small roof units | | on | – | – | – | on | – |
+| `creaseInk` | ink where the surface turns (ridges, roof meets wall) | | 0.55 | – | – | – | 0.55 | 0.55 |
+| `eavesShadow` | soft shadow under the eaves of pitched roofs | | on | – | – | – | on | on |
+| `insetWindows` | windows set into the wall | | on | – | – | – | on | on |
+| `wholeWindows` | no windows cut by roofs | | on | – | – | – | on | on |
+| `constructionSites` | sites with machines and cranes | | on | – | – | – | on | on |
+| `pitchMarkings` | football pitches, tennis courts, running-track lanes | | on | – | – | – | on | on |
+| `graves` | rows of graves in cemeteries | | on | – | – | – | on | on |
+| `greenhouses` | glasshouses (Venlo ridges, panes) and foil tunnels; OSM ones LoD2 lacks built too | LoD2 (ALKIS 2740/2741), `osm-greenhouses.json` | on | – | – | – | – | – |
+| `pathInk` | inked paths, plazas and lots | | on | – | – | – | on | on |
+| `gardens` | hedges, fences, bushes, allotments on property lines | ALKIS (`lgl`) | on | – | – | – | on (no data) | – |
+| `treeShadow` | tree shadows over paths and streets | | on | – | – | – | on | on |
+| `repaint` | the AI-repaint house style | | on | on | – | on | on | – |
+| `ink` | ink outlines and ambient occlusion of the post pass: `strength`, crease range, corner darkening | | 0.75 | 0.75 | 0.9 | 0.75 | 0.75 | 0.9 |
+| `sawtoothRoofs` | sawtooth roofs on halls over this size (m²) | | 10000 | – | – | – | 10000 | – |
+| `osmRoofs` | hipped or gabled roofs in the preset's colours on low OSM houses without `roof:shape`; every mapped shape on any outline | no `sources` (OSM buildings) | – | – | – | on | – | – |
+| `osmParts` | buildings drawn from their `building:part`s | no `sources`, `osm-building-parts.json` | – | – | – | on | – | – |
+| `osmLevels` | storeys of OSM buildings without `height` or `building:levels`, by kind and footprint | no `sources` (OSM buildings) | – | – | – | on | – | – |
+| `softBanks` | rivers smoothed along their fall, banks eased down to the water | no `sources` (Copernicus terrain) | – | – | – | on | – | – |
+| `townRoofs` | OSM homes and old-town blocks without `roof:shape` gabled on any outline (ridge along the unshared walls); OSM and UrbIS pitched roofs slate or tile | OSM buildings, UrbIS (`bxl`) | – | – | – | – | ≤ 24 m, ≤ 900 m², 60 % slate | – |
+| `moles` | moles and training walls (`landuse=mole`) as stone | | – | – | – | – | – | – |
+| `passages` | archways where OSM `tunnel=building_passage` ways cross a wall | `osm-passages.json` | – | – | – | – | – | – |
+| `fountains` | OSM fountains: basin, water, column or obelisk by their height | | – | – | – | – | – | – |
+| `artworks` | OSM statues, busts and sculptures on a plinth, or on the fountain they stand in | `osm-furniture.json` | – | – | – | – | – | – |
+| `waterSlides` | OSM water slides: tube, posts, start tower | `osm-furniture.json` | – | – | – | – | – | – |
+| `osmBuildings` | OSM buildings LoD2 lacks, roofs fitted to the DOM20 surface model | `bayern`, `osm-buildings.json` | – | – | – | – | – | – |
+| `pavedLots` | stone-paved parking lots (`surface=sett`/paving) drawn paved, their aisles not as roads, lift gates | `osm-parking.json`, `osm-furniture.json` | – | – | – | – | – | – |
+| `country` | street furniture of this country: Polish or German flags and signs, no German Stolpersteine or plaques | `osm-furniture.json` | pl | pl | pl | pl | pl | pl |
+| `tramRails` | tram tracks as grooved rails in the street, not on a ballast bed | | – | – | – | – | – | – |
+| `darkPaving` | paths, pavements, squares and courtyards grey stone with a cobble texture | | – | – | – | – | – | – |
+| `parkedShare` | how full the parked lots are (× the usual share) | `parkedCars` | 1 | 1 | 1 | 1 | 1 | 0.45 |
+| `barriersOffWater` | `barriers` leaves out the ones over the sea or on a pier | `barriers` | – | – | – | – | – | on |
+| `solarRoofs` | share of roofs with solar panels | | 0.22 | 0.22 | 0.22 | 0.22 | 0.22 | 0.06 |
+| `treeSpecies` | species table of `richTrees`: central European or Mediterranean (olives, holm oaks, stone pines, cypresses) | `richTrees` | central | central | central | central | central | mediterranean |
+| `railLook` | Stuttgart's rails (gravel beds, bold rails, yards, platforms) without the rest of `repaint` | | (`repaint`) | (`repaint`) | – | (`repaint`) | (`repaint`) | on |
+| `landCover` | unmapped ground from Sentinel-2 and ESA WorldCover with the surface model: gardens, dry ground, paved yards, rock on bare slopes; vegetation speckle, hachured embankments, field ditches; trees and maquis planted from the canopy | a surface model (`campania`) for rock and planting | – | – | – | – | – | on |
+| `townProps` | a seaside town's props: boats, lido umbrellas, breakwater blocks, shop fronts, civic flags, benches, market stalls, grandstand crowds, palms; the region's hand-placed spots (`TOWN_SPOTS`, `landmarks/<id>.ts`) | `osm-town.json` | – | – | – | – | – | on |
+| `realView` | a second, realistic view (`render --real`) exported as the map, the styled render under P | | – | – | – | – | – | on |
 
 ## Licence
 

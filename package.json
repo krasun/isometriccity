@@ -12,6 +12,7 @@
     "ground": "npm -w pipeline run ground --",
     "render": "npm -w pipeline run render --",
     "rebuild": "npm -w pipeline run rebuild --",
+    "stream": "npm -w pipeline run stream --",
     "unchanged": "npm -w pipeline run unchanged --",
     "paint": "npm -w pipeline run paint --",
     "landmark": "npm -w pipeline run landmark --",

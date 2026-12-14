@@ -51,6 +51,7 @@ A change for one city should touch one folder. Shared files hold code, not per-r
 | Its clips' shots, QA spots | `regions/<id>/shots.ts` | no |
 | Its painter's prompt, facades | `regions/<id>/paint.ts` | no |
 | Its OSM fixes | `regions/<id>/osm-fixes.json` | no |
+| Its guide (`effects.guide`: landmarks and quarters in a side panel) | `regions/<id>/guide.ts` | no |
 | Its hand-built landmarks | `pipeline/src/landmarks/<id>.ts` (registered in `landmarks.ts`) | one line |
 | The list of regions | `regions/index.ts` (one line each, A to Z) | one line |
 | A data source: capabilities, credit, downloads | `pipeline/src/sources/<id>.ts`, `<id>.fetch.ts`, a line in `sources/index.ts` | one line |
@@ -158,6 +159,7 @@ Optional, from the worked examples:
 | `rail` | rolling stock and intervals (default: Stuttgart Stadtbahn/DB looks; `"zet"`: Zagreb trams, HŽPP, funicular; `"mpk"`: Kraków; `"stib"`: STIB trams and metro, SNCB, Eurostar) | Zagreb, Brussels |
 | `pigeons` | squares the pigeon flocks circle over | Stuttgart, Zagreb |
 | `signs` | rotating rooftop signs | Stuttgart (Bonatzbau star) |
+| `detail` | colour tiles at 2× the art pixel: `render` writes `render-2x/` and `render-real-2x/` (4× the pixels), `export` adds one zoom level (`native_zoom` 9, `world.json` `detail` 2; coarser levels keep their tile coordinates). Not with painted tiles | Agropoli |
 
 New liveries are a module of `web/src/scripts/stock/` (`rail.stock` names it; a line in `stock/index.ts`); a new
 animal means code in `web/src/scripts/` (`sky.ts`), switched on by a field of the region's `life` (Tel Aviv's

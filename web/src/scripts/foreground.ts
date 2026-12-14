@@ -13,16 +13,16 @@ export class Foreground {
   private loading = new Set<string>();
 
   constructor(private index: FgIndex, private url: (z: number, x: number, y: number, v: string) => string,
-    private tileSize: number, private nativeZ: number, private minZ: number) {}
+    private tileSize: number, private nativeZ: number, private minZ: number, private detail = 1) {}
 
   /** Over `rects` ([x0, y0, x1, y1] canvas px), with canvas px = global art px × k + (tx, ty). */
   draw(ctx: CanvasRenderingContext2D, k: number, tx: number, ty: number, rects: number[][]) {
     if (!rects.length) return;
     // the level whose pixels are about one canvas pixel (k = canvas px per art px)
-    const z = Math.max(this.minZ, Math.min(this.nativeZ, this.nativeZ + Math.floor(Math.log2(k * 1.5))));
+    const z = Math.max(this.minZ, Math.min(this.nativeZ, this.nativeZ + Math.floor(Math.log2((k * 1.5) / this.detail))));
     const have = this.index[z];
     if (!have) return;
-    const span = this.tileSize * 2 ** (this.nativeZ - z), tiles = new Set<string>();
+    const span = (this.tileSize / this.detail) * 2 ** (this.nativeZ - z), tiles = new Set<string>();
     for (const [x0, y0, x1, y1] of rects)
       for (let gy = Math.floor((y0 - ty) / k / span); gy <= Math.floor((y1 - ty) / k / span); gy++)
         for (let gx = Math.floor((x0 - tx) / k / span); gx <= Math.floor((x1 - tx) / k / span); gx++) tiles.add(`${gx}_${gy}`);

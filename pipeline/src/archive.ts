@@ -9,6 +9,10 @@
  *   npm run archive -- zagreb --verify [--sample 40] # every entry's object is there with its size; N downloaded + hashed
  *   npm run pull -- zagreb                           # the region's small files: manifests, ground, height, scene, raw…
  *   npm run pull -- zagreb --near 45.81,15.97 --radius 1   # + renders, paintings, windows for a patch (paint --near)
+ *   npm run pull -- agropoli --area agropoli-est     # one area whole (stream.ts; --dry lists it): its files, other areas'
+ *                                                    # tiles under it and one ring round it, the rest's small files
+ *   npm run archive -- agropoli --verify --only derived/agropoli-est,raw/agropoli-est   # these paths only, and
+ *                                                    # every local file under them archived as it is here
  *   npm run pull -- zagreb --all                     # everything (not the history: windows-replaced, paint-withdrawn,
  *                                                    # work; --history adds it)
  *
@@ -31,7 +35,7 @@ import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync,
 import { dirname, join, relative, sep } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { parseArgs } from "node:util";
-import { AREAS, openArea } from "./areas.ts";
+import { AREAS, areaPolygon, openArea } from "./areas.ts";
 import { llhToPixel } from "./camera.ts";
 import { HOSTING } from "./hosting.ts";
 import { DATA } from "./paths.ts";
@@ -47,6 +51,7 @@ const { values: args, positionals } = parseArgs({
     all: { type: "boolean", default: false }, history: { type: "boolean", default: false },
     force: { type: "boolean", default: false }, dry: { type: "boolean", default: false },
     only: { type: "string" }, // comma-separated paths under data/: upload just these (a repaint, not a whole rebuild)
+    area: { type: "string" }, // pull: one area (stream.ts)
   },
 });
 
@@ -212,9 +217,11 @@ let objects: Map<string, number> | null = null; // what the bucket has (listed o
 async function haveObjects() { return (objects ??= await list("objects/")); }
 
 // ---------------------------------------------------------------------------------------------- upload
+const onlyPaths = () => args.only?.split(",").map((p) => p.trim().replace(/^(\.\.\/)?data\//, "").replace(/\/$/, "")).filter(Boolean);
+const under = (rel: string, paths: string[]) => paths.some((p) => rel === p || rel.startsWith(`${p}/`));
 async function push(unit: string) {
-  const only = args.only?.split(",").map((p) => p.trim().replace(/^(\.\.\/)?data\//, "").replace(/\/$/, "")).filter(Boolean);
-  const files = localFiles(unit).filter((rel) => !only || only.some((p) => rel === p || rel.startsWith(`${p}/`)));
+  const only = onlyPaths();
+  const files = localFiles(unit).filter((rel) => !only || under(rel, only));
   if (only && !files.length) { process.exitCode = 1; return console.error(`${unit}: no local files under ${only.join(", ")}`); }
   const have = await haveObjects(), remote = await getManifest(unit);
   const pending: Manifest = {};
@@ -356,7 +363,10 @@ async function ingestTar(url: string, expect?: string) {
 // ---------------------------------------------------------------------------------------------- verify
 async function verify(unit: string) {
   const m = await getManifest(unit), have = await haveObjects();
-  const entries = Object.entries(m);
+  // --only: just these paths, and strictly: every one of their local files archived as it is here (what stream.ts
+  // checks before it deletes them; an S3 upload was already checked against its MD5)
+  const only = onlyPaths();
+  const entries = Object.entries(m).filter(([rel]) => !only || under(rel, only));
   const bad = entries.filter(([, e]) => !stored(have, e[0], e[1]));
   const totalBytes = entries.reduce((s, [, e]) => s + e[1], 0);
   const distinct = new Set(entries.map(([, e]) => e[0]));
@@ -372,10 +382,10 @@ async function verify(unit: string) {
   console.log(`  ${ok}/${n} random files downloaded and hash-checked`);
   // local copies that differ from the archive (changed since the last upload)
   const differ = entries.filter(([rel, e]) => existsSync(join(DATA, rel)) && hashLocal(rel)[0] !== e[0]).length;
-  const notUp = localFiles(unit).filter((rel) => !m[rel]).length;
+  const notUp = localFiles(unit).filter((rel) => (!only || under(rel, only)) && !m[rel]).length;
   saveIndex(true);
   console.log(`  local: ${notUp} files not in the archive, ${differ} differ from it`);
-  if (bad.length || ok < n) process.exitCode = 1;
+  if (bad.length || ok < n || (only && (notUp || differ))) process.exitCode = 1;
 }
 
 // ------------------------------------------------------------------------------------------------ pull
@@ -383,8 +393,30 @@ const WIN = 1024, STRIDE = WIN - 128; // paint.ts's window grid
 const TILE = /^derived\/[^/]+\/(render|paint)\/(-?\d+)_(-?\d+)\.png$/, WINDOW = /^derived\/[^/]+\/windows\/(-?\d+)_(-?\d+)\.png$/;
 const HISTORY = /^derived\/[^/]+\/(windows-replaced|paint-withdrawn|work)\//;
 
+/** a tile picture (any area's); and what stream.ts deletes once an area is archived and published */
+const AREA_TILE = /^derived\/[^/]+\/(render[^/]*|paint|cutout|fg)\/(-?\d+)_(-?\d+)\.png$/;
+const HEAVY = /^derived\/[^/]+\/(render[^/]*|paint|cutout|fg|windows|scene|windows-replaced|paint-withdrawn|work)\//;
+
 async function pull(unit: string) {
   let inPatch: ((rel: string) => boolean) | null = null;
+  // --area: the area's own files, every other area's tiles under it and one tile round it (export takes each tile
+  // from the area it lies deepest in), the other areas' small files (export reads their ground, heights, roads)
+  let inArea: ((rel: string) => boolean) | null = null;
+  if (args.area) {
+    const name = args.area;
+    if (AREAS[name]?.region !== unit) throw new Error(`--area: ${name} is not an area of ${unit}`);
+    openArea(name);
+    const poly = areaPolygon(AREAS[name].bbox), T = 1024;
+    const tx0 = Math.floor(Math.min(...poly.map((p) => p[0])) / T) - 1, tx1 = Math.floor(Math.max(...poly.map((p) => p[0])) / T) + 1;
+    const ty0 = Math.floor(Math.min(...poly.map((p) => p[1])) / T) - 1, ty1 = Math.floor(Math.max(...poly.map((p) => p[1])) / T) + 1;
+    inArea = (rel) => {
+      if (rel.startsWith(`derived/${name}/`) || rel.startsWith(`raw/${name}/`) || rel.startsWith("raw/boundaries/")) return true;
+      const m = rel.match(AREA_TILE);
+      if (m) { const tx = Number(m[2]), ty = Number(m[3]); return tx >= tx0 && tx <= tx1 && ty >= ty0 && ty <= ty1; }
+      if (rel.startsWith("derived/")) return !HEAVY.test(rel);
+      return /^raw\/[^/]+\/(roads|rails)\.json$/.test(rel);
+    };
+  }
   if (args.near && unit !== "shared") {
     const area = Object.entries(AREAS).find(([, a]) => a.region === unit)?.[0];
     if (!area) throw new Error(`--near: ${unit} is not a region`);
@@ -404,12 +436,19 @@ async function pull(unit: string) {
   const m = await getManifest(unit);
   const want = Object.entries(m).filter(([rel]) => {
     if (HISTORY.test(rel)) return args.history;
+    if (inArea) return inArea(rel);
     if (TILE.test(rel) || WINDOW.test(rel)) return args.all || (inPatch?.(rel) ?? false);
     return true;
   });
+  if (args.dry) {
+    const by = new Map<string, [number, number]>();
+    for (const [rel, [, size]] of want) { const k = rel.split("/").slice(0, 3).join("/"); const v = by.get(k) ?? [0, 0]; by.set(k, [v[0] + 1, v[1] + size]); }
+    for (const [k, [n, b]] of [...by].sort()) console.log(`  ${k}: ${n} files, ${MB(b)}`);
+    return console.log(`  dry run: ${want.length} files, ${MB(want.reduce((t, [, e]) => t + e[1], 0))}`);
+  }
   const byHash = new Map<string, string>(); // sha -> a local file with that content (linked, not downloaded again)
   let got = 0, linked = 0, same = 0, conflicts = 0, bytes = 0, done = 0;
-  console.log(`${unit}: ${want.length} of ${Object.keys(m).length} archived files${inPatch ? ` (patch around ${args.near}, radius ${args.radius})` : ""}`);
+  console.log(`${unit}: ${want.length} of ${Object.keys(m).length} archived files${inPatch ? ` (patch around ${args.near}, radius ${args.radius})` : ""}${inArea ? ` (area ${args.area})` : ""}`);
   await pool(want, S3 ? 16 : 8, async ([rel, [sha, size, mtime]]) => {
     const file = join(DATA, rel);
     if (existsSync(file)) {

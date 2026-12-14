@@ -5,6 +5,7 @@
   "scripts": {
     "render": "tsx src/render.ts",
     "rebuild": "tsx src/rebuild.ts",
+    "stream": "tsx src/stream.ts",
     "paint": "tsx src/paint.ts",
     "landmark": "tsx src/landmark.ts",
     "export": "tsx src/export.ts",

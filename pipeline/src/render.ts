@@ -7,6 +7,7 @@
  *   npm run render -- tlv-core --parts    # the tiles under the buildings `scene --parts` swapped
  *   npm run render -- tlv-core --box=31,12,39,15 # the area's tiles in a box x0,y0,x1,y1 (inclusive)
  *   npm run render -- tlv-core -j 4       # parallel browser pages
+ *   npm run render -- agropoli-borgo --real # the realistic view (preset realView) into render-real/
  *   npm run render -- tlv-core --stale    # also the tiles older than what they are drawn from (after ground or scene)
  *   npm run render -- tlv-core --force    # every tile, also the up-to-date ones (after a change to the renderer's code)
  *
@@ -53,10 +54,15 @@ const { values: args, positionals } = parseArgs({
     ss: { type: "string", default: "2" },
     markers: { type: "string", default: "" },
     tex: { type: "boolean", default: false }, // AI roof tile sheet on clay roofs (style/textures, being tested)
+    real: { type: "boolean", default: false }, // the realistic view (preset realView) into render-real/
   },
 });
 const areaName = positionals[0] ?? "rothschild";
 const area = openArea(areaName);
+const REAL_VIEW = REGIONS[area.region].look === "styled" ? styleOf(REGIONS[area.region].style).realView : null;
+if (args.real && !REAL_VIEW) throw new Error(`${areaName}: its region's preset has no realView`);
+/** Where the colour tiles go: render/, or render-real/ for the realistic view (same heights: not written again). */
+const RENDER_DIR = `${args.real ? "render-real" : "render"}${(REGIONS[area.region].detail ?? 1) > 1 ? "-2x" : ""}`;
 
 const COPERNICUS = "Copernicus DEM GLO-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA";
 // the region's data source credits itself (sources/<id>.ts `attribution`); OSM alone credits OSM and the terrain
@@ -64,6 +70,7 @@ const SOURCE_CREDIT = sourceOf(REGIONS[area.region]).attribution;
 export const ATTRIBUTIONS = ["© OpenStreetMap contributors (ODbL)", ...(SOURCE_CREDIT ? [SOURCE_CREDIT] : []), COPERNICUS];
 
 const T = CAMERA.tile;
+const DETAIL = REGIONS[area.region].detail ?? 1;
 
 
 
@@ -100,13 +107,13 @@ async function openPage(browser: Awaited<ReturnType<typeof chromium.launch>>, di
   });
   page.on("console", (m) => { if (m.type() === "warning") console.warn(`  page: ${m.text()}`); });
   page.on("pageerror", (e) => console.error("  [page]", e.message));
-  await page.goto(`http://iso.local/?region=${area.region}&ss=${args.ss}&markers=${encodeURIComponent(args.markers!)}${area.mine ? `&mine=${area.mine}` : ""}${args.tex ? "&tex=1" : ""}${args.profile ? "&profile=1" : ""}`);
+  await page.goto(`http://iso.local/?region=${area.region}&ss=${Number(args.ss) * DETAIL}&markers=${encodeURIComponent(args.markers!)}${area.mine ? `&mine=${area.mine}` : ""}${args.tex ? "&tex=1" : ""}${args.real ? "&real=1" : ""}${args.profile ? "&profile=1" : ""}`);
   await page.waitForFunction(() => window.ready === true, null, { timeout: 30_000 });
   return page;
 }
 
 /** Styled regions whose preset casts sun shadows (styles.ts): casters come from the neighbouring tiles too. */
-const SHADOWS = REGIONS[area.region].look === "styled" && styleOf(REGIONS[area.region].style).castShadow !== null;
+const SHADOWS = REGIONS[area.region].look === "styled" && (args.real ? REAL_VIEW!.castShadow : styleOf(REGIONS[area.region].style).castShadow) !== null;
 
 /** A tile's objects and its 8 neighbours' (each once): everything that can cast a shadow into the tile. */
 function withNeighbours(outDir: string, tx: number, ty: number) {
@@ -146,11 +153,12 @@ async function renderOne(page: Page, tx: number, ty: number, outDir: string) {
     [tx, ty, objects && JSON.stringify(objects), casters && JSON.stringify(casters)] as const);
   const t2 = Date.now();
   const color = Buffer.from(r.color.split(",")[1], "base64");
-  await writeAtomic(sharp(color).resize(T, T, { kernel: "lanczos3" }).png({ compressionLevel: 6 }), join(outDir, "render", `${tx}_${ty}.png`));
+  await writeAtomic(sharp(color).resize(T * DETAIL, T * DETAIL, { kernel: "lanczos3" }).png({ compressionLevel: 6 }), join(outDir, RENDER_DIR, `${tx}_${ty}.png`));
+  if (args.real) { console.log(`  ${tx}_${ty}: ${((Date.now() - t0) / 1000).toFixed(1)}s`); return; }
   // GL rows are bottom-up; flip so row 0 is the top of the tile.
   await writeAtomic(sharp(Buffer.from(r.height, "base64"), { raw: { width: 256, height: 256, channels: 4 } }).flip().png(), join(outDir, "height", `${tx}_${ty}.png`));
   // the foreground mask (life.foreground), at the colour's size: one channel, its edges smoothed by the resize
-  if (r.fg) await writeAtomic(sharp(Buffer.from(r.fg.split(",")[1], "base64")).extractChannel(0).resize(T, T, { kernel: "lanczos3" }).png({ compressionLevel: 6 }), join(outDir, "fg", `${tx}_${ty}.png`));
+  if (r.fg) await writeAtomic(sharp(Buffer.from(r.fg.split(",")[1], "base64")).extractChannel(0).resize(T * DETAIL, T * DETAIL, { kernel: "lanczos3" }).png({ compressionLevel: 6 }), join(outDir, "fg", `${tx}_${ty}.png`));
   console.log(`  ${tx}_${ty}: ${((Date.now() - t0) / 1000).toFixed(1)}s${args.profile ? ` ${JSON.stringify({ load: t1 - t0, page: t2 - t1, write: Date.now() - t2, ...r.ms })}` : ""}`);
 }
 
@@ -198,7 +206,7 @@ async function mineMasks(outDir: string, tiles: Array<[number, number]>) {
 
 async function main() {
   const outDir = join(DERIVED, areaName);
-  for (const d of ["render", "height", ...(REGIONS[area.region].life?.foreground || area.mine ? ["fg"] : [])]) mkdirSync(join(outDir, d), { recursive: true });
+  for (const d of [RENDER_DIR, "height", ...(REGIONS[area.region].life?.foreground || area.mine ? ["fg"] : [])]) mkdirSync(join(outDir, d), { recursive: true });
   let tiles = areaTiles(area.bbox);
   if (area.mine) tiles = tiles.filter(nearMine(join(outDir, "mine.json")));
   const all = tiles;
@@ -218,7 +226,7 @@ async function main() {
   let missing = 0, stale = 0;
   const left = tiles.filter(([x, y]) => {
     if (args.force || args.parts) return true;
-    const t = mtime(join(outDir, "render", `${x}_${y}.png`));
+    const t = mtime(join(outDir, RENDER_DIR, `${x}_${y}.png`));
     if (!t) return ++missing > 0;
     let old = groundT > t;
     for (let dx = -1; dx <= 1 && !old; dx++) for (let dy = -1; dy <= 1 && !old; dy++) old = mtime(join(outDir, "scene", `${x + dx}_${y + dy}.json`)) > t;

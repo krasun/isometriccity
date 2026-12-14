@@ -49,7 +49,7 @@ const rect = (x: number, y: number, u: P2, v: P2, l: number, w: number): P2[] =>
 const SHARE = [22, 18, 14, 17, 10, 8, 4, 4, 3];
 
 /** The parking of osm-parking.json in the frame `toEnu` maps lon, lat into. */
-export function parkLayout(osm: { elements: El[] }, toEnu: (lon: number, lat: number) => P2): ParkLayout {
+export function parkLayout(osm: { elements: El[] }, toEnu: (lon: number, lat: number) => P2, occupancy = 1): ParkLayout {
   const ring = (g: Array<{ lat: number; lon: number }>) => g.map((q) => toEnu(q.lon, q.lat));
   const lots: Array<{ r: P2[]; id: number; t: Tags }> = [], spaces: Array<{ r: P2[]; id: number }> = [];
   for (const el of osm.elements) {
@@ -75,12 +75,12 @@ export function parkLayout(osm: { elements: El[] }, toEnu: (lon: number, lat: nu
     const R = minRect(s.r), home = lotOf(R.c);
     if (home) withStalls.add(home.id);
     const rnd = rand((s.id % 2147483646) + 1);
-    park(R.c[0], R.c[1], Math.atan2(R.u[1], R.u[0]), home?.id ?? s.id, rnd, 0.65);
+    park(R.c[0], R.c[1], Math.atan2(R.u[1], R.u[0]), home?.id ?? s.id, rnd, 0.65 * occupancy);
   }
   // lots and bays without mapped stalls: laid out by their shape
   for (const lot of lots) {
     if (withStalls.has(lot.id) || Math.abs(area(lot.r)) < 10) continue;
-    const R = minRect(lot.r), rnd = rand((lot.id % 2147483646) + 1), share = lot.t.access === "private" ? 0.72 : 0.62;
+    const R = minRect(lot.r), rnd = rand((lot.id % 2147483646) + 1), share = (lot.t.access === "private" ? 0.72 : 0.62) * occupancy;
     const along = Math.atan2(R.u[1], R.u[0]), across = along + Math.PI / 2;
     const fits = (q: P2[]) => q.every((p) => inside(p, lot.r));
     if (R.b * 2 < 3.5) { // a lane: one behind the other

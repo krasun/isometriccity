@@ -2,6 +2,7 @@
 // region names in `sources`.
 export { default as bayern } from "./bayern.ts";
 export { default as bxl } from "./bxl.ts";
+export { default as campania } from "./campania.ts";
 export { default as gugik } from "./gugik.ts";
 export { default as lgl } from "./lgl.ts";
 export { default as osm } from "./osm.ts";
