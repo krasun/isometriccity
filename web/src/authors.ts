@@ -33,6 +33,9 @@ export const AUTHORS: Record<string, Author> = {
     social: { x: "https://x.com/DmytroKrasun", bluesky: "https://bsky.app/profile/dmytrokrasun.com", github: "https://github.com/krasun", linkedin: "https://www.linkedin.com/in/dmytrokrasun/" },
     projects: [
       { name: "ScreenshotOne", url: "https://screenshotone.com", text: "One of [the best screenshot APIs](https://screenshotapis.com/) for developers and AI agents." },
+      { name: "Screenshot APIs", url: "https://screenshotapis.com/", text: "A directory of screenshot APIs compared by price, features and real previews." },
+      { name: "Web Crawlers", url: "https://webcrawlers.dev/", text: "A directory of web scraping APIs, browser platforms, crawler frameworks and proxy tools." },
+      { name: "AllProxyBenchmarks", url: "https://allproxybenchmarks.com/", text: "Proxy providers compared by price, pool, targeting and trials." },
       { name: "Explore Economy", url: "https://exploreeconomy.com/", text: "Interactive maps of how money moves through an economy, from official open data." },
       { name: "Open Graph Examples", url: "https://opengraphexamples.com/", text: "Advice and tools for better social cards." },
       { name: "Open Graph Debugger", url: "https://opengraphdebug.com", text: "Validate your Open Graph tags." },
