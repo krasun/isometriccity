@@ -745,13 +745,15 @@ const grid: Grid = { x0, y0, nx: Math.ceil((x1 - x0) / STEP) + 1, ny: Math.ceil(
 async function loadDem() {
   const dir = join(RAW, "dem"), tiles = new Map<string, { t: Float32Array; w: number; rows: number }>();
   for (const f of readdirSync(dir).filter((f) => f.endsWith(".tif"))) {
-    const m = f.match(/N(\d+)_00_E(\d+)_00/)!;
+    // N39 W077: lat 39, lon -77 (the tile's SW corner, signed by hemisphere)
+    const m = f.match(/([NS])(\d+)_00_([EW])(\d+)_00/)!;
+    const lat0 = (m[1] === "S" ? -1 : 1) * Number(m[2]), lon0 = (m[3] === "W" ? -1 : 1) * Number(m[4]);
     const { data, info } = await sharp(join(dir, f)).extractChannel(0).raw({ depth: "float" }).toBuffer({ resolveWithObject: true });
     // GLO-30 has 3600 rows; GLO-90 (1200 rows, 3″) stands in where a GLO-30 tile is not public (e.g. N41 E044, Tbilisi)
     const ok = (info.height === 3600 && [3600, 2400, 1800, 1200, 720, 360].includes(info.width))
       || (info.height === 1200 && [1200, 800, 600, 400, 240, 120].includes(info.width));
     if (!ok) throw new Error(`${f}: unexpected size ${info.width}×${info.height}`);
-    tiles.set(`${Number(m[1])}_${Number(m[2])}`, { t: new Float32Array(data.buffer, data.byteOffset, data.length / 4), w: info.width, rows: info.height });
+    tiles.set(`${lat0}_${lon0}`, { t: new Float32Array(data.buffer, data.byteOffset, data.length / 4), w: info.width, rows: info.height });
   }
   return (lat: number, lon: number) => {
     const tile = tiles.get(`${Math.floor(lat)}_${Math.floor(lon)}`);
