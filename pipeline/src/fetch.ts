@@ -254,7 +254,9 @@ mkdirSync(join(RAW, "dem"), { recursive: true });
   const [s, w, n, e] = area.bbox;
   for (let lat = Math.floor(s - 0.03); lat <= Math.floor(n + 0.03); lat++)
     for (let lon = Math.floor(w - 0.03); lon <= Math.floor(e + 0.03); lon++) {
-      const cell = `N${String(lat).padStart(2, "0")}_00_E${String(lon).padStart(3, "0")}_00_DEM`;
+      // tiles are named by hemisphere: N39 W077 is lat 39…40, lon -77…-76 (a negative lon was written E-77: a 404)
+      const ns = lat < 0 ? "S" : "N", ew = lon < 0 ? "W" : "E";
+      const cell = `${ns}${String(Math.abs(lat)).padStart(2, "0")}_00_${ew}${String(Math.abs(lon)).padStart(3, "0")}_00_DEM`;
       const id = `Copernicus_DSM_COG_10_${cell}`, id90 = `Copernicus_DSM_COG_30_${cell}`;
       if (existsSync(join(RAW, "dem", `${id}.tif`)) || existsSync(join(RAW, "dem", `${id90}.tif`))) continue;
       let r = await fetch(`https://copernicus-dem-30m.s3.amazonaws.com/${id}/${id}.tif`, { headers: UA }), got = id;
